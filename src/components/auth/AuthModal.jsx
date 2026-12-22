@@ -8,9 +8,7 @@ import {
   LogIn,
   UserPlus,
   AlertCircle,
-  Sparkles,
-  ShieldCheck,
-  CheckCircle2
+  Sparkles
 } from 'lucide-react';
 
 export default function AuthModal({ isOpen, onClose }) {
@@ -69,7 +67,7 @@ export default function AuthModal({ isOpen, onClose }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-xl animate-fade-in font-mono text-xs">
-      <div className="relative w-full max-w-md bg-slate-900 border border-teal-500/40 rounded-3xl shadow-2xl p-6 sm:p-8 neon-glow-teal flex flex-col">
+      <div className="relative w-full max-w-md bg-slate-900 border border-teal-500/40 rounded-3xl shadow-2xl p-5 sm:p-8 neon-glow-teal flex flex-col max-h-[94vh] overflow-y-auto">
         {/* Close Button */}
         <button
           onClick={onClose}

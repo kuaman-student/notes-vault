@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNotes } from '../../context/NotesContext';
-import { FolderPlus, X, Folder, ChevronRight, Check } from 'lucide-react';
+import { FolderPlus, X, Check } from 'lucide-react';
 
 const FOLDER_ICONS = ['📁', '📂', '🤖', '💻', '🧠', '🎯', '🚀', '📚', '📦', '💡', '🌐', '🛡️', '⚡', '📊'];
 const FOLDER_COLORS = ['#14b8a6', '#06b6d4', '#3b82f6', '#6366f1', '#8b5cf6', '#ec4899', '#f59e0b', '#10b981'];
@@ -14,12 +14,13 @@ export default function CreateFolderModal({ isOpen, onClose }) {
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
-    if (isOpen) {
+    if (!isOpen) return;
+    queueMicrotask(() => {
       setName('');
       setParentId(folderModalParentId || '');
       setIcon(folderModalParentId ? '📂' : '📁');
       setErrorMsg('');
-    }
+    });
   }, [isOpen, folderModalParentId]);
 
   if (!isOpen) return null;
@@ -45,32 +46,30 @@ export default function CreateFolderModal({ isOpen, onClose }) {
   const selectedParent = folders.find((f) => f.id === parentId);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in">
-      <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl p-6 sm:p-8 flex flex-col">
-        {/* Header */}
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-fade-in">
+      <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-8 flex flex-col max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
-          <div className="flex items-center space-x-2.5">
-            <div className="w-8 h-8 rounded-xl bg-teal-500/20 text-teal-400 flex items-center justify-center">
+          <div className="flex items-center space-x-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-teal-500/20 text-teal-400 flex items-center justify-center shrink-0">
               <FolderPlus className="w-4 h-4" />
             </div>
-            <div>
-              <h3 className="font-bold text-slate-900 dark:text-white text-base sm:text-lg">
-                {parentId ? `Add Subfolder inside "${selectedParent?.name}"` : 'Create New Folder'}
+            <div className="min-w-0">
+              <h3 className="font-bold text-slate-900 dark:text-white text-sm sm:text-lg truncate">
+                {parentId ? `Add Subfolder in "${selectedParent?.name}"` : 'Create New Folder'}
               </h3>
               <p className="text-xs text-slate-400">
-                Organize your notes into branch-wise subjects & modules
+                Organize notes into branch-wise subjects & modules
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-1 rounded-full text-slate-400 hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+            className="p-1.5 rounded-full text-slate-400 hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Form Body */}
         <form onSubmit={handleSubmit} className="py-4 space-y-4 text-xs">
           <div>
             <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -107,7 +106,6 @@ export default function CreateFolderModal({ isOpen, onClose }) {
             </select>
           </div>
 
-          {/* Emoji / Icon Selector */}
           <div>
             <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Folder Icon:
@@ -130,7 +128,6 @@ export default function CreateFolderModal({ isOpen, onClose }) {
             </div>
           </div>
 
-          {/* Color Selector */}
           <div>
             <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Accent Color:
@@ -154,12 +151,11 @@ export default function CreateFolderModal({ isOpen, onClose }) {
 
           {errorMsg && <p className="text-xs text-rose-500">{errorMsg}</p>}
 
-          {/* Actions */}
           <div className="flex items-center justify-end space-x-2 pt-3 border-t border-slate-200 dark:border-slate-800">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl text-slate-500 hover:text-white transition"
+              className="px-4 py-2 rounded-xl text-slate-500 hover:text-slate-700 dark:hover:text-white transition"
             >
               Cancel
             </button>

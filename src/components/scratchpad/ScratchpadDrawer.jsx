@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNotes } from '../../context/NotesContext';
-import { X, Copy, Check, Trash2, ArrowUpRight, Edit3, Sparkles } from 'lucide-react';
+import { useSecurity } from '../../context/SecurityContext';
+import { X, Copy, Check, Trash2, ArrowUpRight, Edit3 } from 'lucide-react';
 
 export default function ScratchpadDrawer() {
   const {
@@ -9,9 +10,11 @@ export default function ScratchpadDrawer() {
     scratchpadText,
     updateScratchpad,
     setIsEditorOpen,
-    setEditingNote
+    setEditingNote,
+    setIsContributeModalOpen
   } = useNotes();
 
+  const { isUnlocked } = useSecurity();
   const [copied, setCopied] = useState(false);
 
   if (!isScratchpadOpen) return null;
@@ -23,18 +26,23 @@ export default function ScratchpadDrawer() {
   };
 
   const handleConvertToNote = () => {
-    setEditingNote({
-      title: 'Note from Scratchpad',
-      content: scratchpadText,
-      tags: ['Scratchpad']
-    });
-    setIsScratchpadOpen(false);
-    setIsEditorOpen(true);
+    if (isUnlocked) {
+      setEditingNote({
+        title: 'Note from Scratchpad',
+        content: scratchpadText,
+        tags: ['Scratchpad']
+      });
+      setIsScratchpadOpen(false);
+      setIsEditorOpen(true);
+    } else {
+      // Non-admin visitors can route cleanly through community contribution review
+      setIsScratchpadOpen(false);
+      setIsContributeModalOpen(true);
+    }
   };
 
   return (
-    <div className="fixed bottom-6 right-6 z-40 w-96 max-w-[calc(100vw-3rem)] bg-slate-900 border border-teal-500/40 rounded-3xl shadow-2xl overflow-hidden flex flex-col h-[400px] animate-fade-in neon-glow-teal">
-      {/* Header */}
+    <div className="fixed bottom-4 sm:bottom-6 right-4 sm:right-6 z-40 w-96 max-w-[calc(100vw-2rem)] bg-slate-900 border border-teal-500/40 rounded-3xl shadow-2xl overflow-hidden flex flex-col h-[380px] sm:h-[400px] animate-fade-in neon-glow-teal no-print">
       <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between bg-black/40">
         <div className="flex items-center space-x-2">
           <Edit3 className="w-4 h-4 text-teal-400" />
@@ -66,7 +74,6 @@ export default function ScratchpadDrawer() {
         </div>
       </div>
 
-      {/* Editor Body */}
       <div className="flex-1 p-3">
         <textarea
           value={scratchpadText}
@@ -76,7 +83,6 @@ export default function ScratchpadDrawer() {
         />
       </div>
 
-      {/* Footer Convert Button */}
       <div className="p-2.5 border-t border-slate-800 bg-slate-950/60 flex items-center justify-between">
         <span className="text-[10px] text-slate-500 font-mono">
           {scratchpadText.length} chars
@@ -85,7 +91,7 @@ export default function ScratchpadDrawer() {
           onClick={handleConvertToNote}
           className="flex items-center space-x-1 px-3 py-1 rounded-xl bg-teal-500/20 hover:bg-teal-500/30 text-teal-300 font-mono text-[11px] border border-teal-500/30 transition"
         >
-          <span>Convert to Note</span>
+          <span>{isUnlocked ? 'Convert to Note' : 'Submit Note'}</span>
           <ArrowUpRight className="w-3 h-3" />
         </button>
       </div>

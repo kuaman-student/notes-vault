@@ -24,6 +24,16 @@ export function AuthProvider({ children }) {
       if (currentUser) {
         setUser(currentUser);
         localStorage.removeItem('nexus_local_user');
+      } else {
+        // Keep local fallback user if active; otherwise clear signed-out Firebase user
+        try {
+          const savedLocal = localStorage.getItem('nexus_local_user');
+          if (!savedLocal) {
+            setUser(null);
+          }
+        } catch {
+          setUser(null);
+        }
       }
       setAuthLoading(false);
     });
@@ -48,11 +58,15 @@ export function AuthProvider({ children }) {
     console.error('Auth error:', err);
     if (
       err.code === 'auth/configuration-not-found' ||
+      err.code === 'auth/operation-not-allowed' ||
       err.message?.includes('configuration-not-found') ||
       err.message?.includes('CONFIGURATION_NOT_FOUND')
     ) {
       setHasConfigError(true);
-      setAuthError('Firebase Authentication is not yet enabled in your Firebase Console.');
+      setAuthError('Firebase Authentication or this Sign-In method is not enabled in Firebase Console yet.');
+    } else if (err.code === 'auth/unauthorized-domain') {
+      setHasConfigError(true);
+      setAuthError('This domain is not authorized in Firebase Console → Authentication → Settings → Authorized domains.');
     } else if (err.code === 'auth/popup-closed-by-user') {
       setAuthError('Sign-in popup was closed.');
     } else if (err.code === 'auth/popup-blocked') {

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNotes } from '../../context/NotesContext';
-import { Search, X, BookOpen, Tag, ArrowRight, CornerDownLeft } from 'lucide-react';
+import { Search, X, BookOpen, ArrowRight, CornerDownLeft } from 'lucide-react';
 
 export default function SearchModal({ isOpen, onClose }) {
   const { notes, setSelectedNoteId } = useNotes();
@@ -10,21 +10,22 @@ export default function SearchModal({ isOpen, onClose }) {
 
   useEffect(() => {
     if (isOpen) {
-      setQuery('');
-      setSelectedIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 50);
+      queueMicrotask(() => {
+        setQuery('');
+        setSelectedIndex(0);
+        inputRef.current?.focus();
+      });
     }
   }, [isOpen]);
 
   // Global key listener for Ctrl+K
   useEffect(() => {
-    const handleKeyDown = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+    const handleGlobalKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
         e.preventDefault();
         if (isOpen) {
           onClose();
         } else {
-          // Open search
           const trigger = document.getElementById('search-trigger-btn');
           trigger?.click();
         }
@@ -33,8 +34,8 @@ export default function SearchModal({ isOpen, onClose }) {
         onClose();
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleGlobalKey);
+    return () => window.removeEventListener('keydown', handleGlobalKey);
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
@@ -43,12 +44,14 @@ export default function SearchModal({ isOpen, onClose }) {
     if (!query.trim()) return true;
     const q = query.toLowerCase();
     return (
-      n.title.toLowerCase().includes(q) ||
-      n.category.toLowerCase().includes(q) ||
-      n.content.toLowerCase().includes(q) ||
-      (n.tags && n.tags.some((t) => t.toLowerCase().includes(q)))
+      (n.title || '').toLowerCase().includes(q) ||
+      (n.category || '').toLowerCase().includes(q) ||
+      (n.content || '').toLowerCase().includes(q) ||
+      (Array.isArray(n.tags) && n.tags.some((t) => (t || '').toLowerCase().includes(q)))
     );
   });
+
+  const safeSelectedIdx = results.length > 0 ? Math.min(selectedIndex, results.length - 1) : 0;
 
   const handleSelect = (noteId) => {
     setSelectedNoteId(noteId);
@@ -56,35 +59,36 @@ export default function SearchModal({ isOpen, onClose }) {
   };
 
   const handleKeyDown = (e) => {
+    if (results.length === 0) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setSelectedIndex((prev) => (prev + 1) % Math.max(1, results.length));
+      setSelectedIndex((prev) => (prev + 1) % results.length);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setSelectedIndex((prev) => (prev - 1 + results.length) % Math.max(1, results.length));
-    } else if (e.key === 'Enter' && results[selectedIndex]) {
+      setSelectedIndex((prev) => (prev - 1 + results.length) % results.length);
+    } else if (e.key === 'Enter' && results[safeSelectedIdx]) {
       e.preventDefault();
-      handleSelect(results[selectedIndex].id);
+      handleSelect(results[safeSelectedIdx].id);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-24 p-4 bg-black/75 backdrop-blur-md">
+    <div className="fixed inset-0 z-50 flex items-start justify-center pt-14 sm:pt-24 p-3 sm:p-4 bg-black/75 backdrop-blur-md">
       <div className="relative w-full max-w-2xl bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden animate-fade-in">
         {/* Search Input Bar */}
-        <div className="flex items-center px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex items-center px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 dark:border-slate-800">
           <Search className="w-5 h-5 text-teal-500 shrink-0" />
           <input
             ref={inputRef}
             type="text"
-            placeholder="Search notes, algorithms, concepts, tags... (e.g. Transformers, Knapsack, Redis)"
+            placeholder="Search notes, algorithms, concepts, tags..."
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
               setSelectedIndex(0);
             }}
             onKeyDown={handleKeyDown}
-            className="flex-1 bg-transparent px-3 text-sm sm:text-base text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none"
+            className="flex-1 bg-transparent px-3 text-sm sm:text-base text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none min-w-0"
           />
           {query && (
             <button
@@ -97,6 +101,13 @@ export default function SearchModal({ isOpen, onClose }) {
           <kbd className="hidden sm:inline-block px-2 py-0.5 text-[10px] font-mono rounded bg-slate-100 dark:bg-slate-800 text-slate-400 border border-slate-200 dark:border-slate-700">
             ESC
           </kbd>
+          <button
+            onClick={onClose}
+            className="sm:hidden p-1 rounded text-slate-400 hover:text-white"
+            aria-label="Close search"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
         {/* Results List */}
@@ -107,7 +118,7 @@ export default function SearchModal({ isOpen, onClose }) {
             </div>
           ) : (
             results.map((note, index) => {
-              const isSelected = index === selectedIndex;
+              const isSelected = index === safeSelectedIdx;
               return (
                 <div
                   key={note.id}
@@ -121,7 +132,7 @@ export default function SearchModal({ isOpen, onClose }) {
                 >
                   <div className="flex items-start space-x-3 min-w-0">
                     <div
-                      className={`p-2 rounded-xl mt-0.5 ${
+                      className={`p-2 rounded-xl mt-0.5 shrink-0 ${
                         isSelected
                           ? 'bg-teal-500 text-white'
                           : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
@@ -138,18 +149,16 @@ export default function SearchModal({ isOpen, onClose }) {
                         {note.summary || note.category}
                       </p>
 
-                      <div className="flex items-center space-x-2 mt-1.5">
+                      <div className="flex items-center space-x-2 mt-1.5 flex-wrap gap-1">
                         <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-teal-600 dark:text-teal-400">
-                          {note.category}
+                          {note.category || 'General'}
                         </span>
-                        {note.tags && note.tags.slice(0, 2).map((t, i) => (
-                          <span
-                            key={i}
-                            className="text-[10px] text-slate-400 font-mono"
-                          >
-                            #{t}
-                          </span>
-                        ))}
+                        {note.tags &&
+                          note.tags.slice(0, 2).map((t, i) => (
+                            <span key={i} className="text-[10px] text-slate-400 font-mono">
+                              #{t}
+                            </span>
+                          ))}
                       </div>
                     </div>
                   </div>
@@ -170,7 +179,7 @@ export default function SearchModal({ isOpen, onClose }) {
 
         {/* Footer shortcuts */}
         <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-400 bg-slate-50 dark:bg-slate-950/40">
-          <div className="flex items-center space-x-4">
+          <div className="hidden sm:flex items-center space-x-4">
             <span>
               <kbd className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 mr-1">↑</kbd>
               <kbd className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 mr-1">↓</kbd>
@@ -181,7 +190,7 @@ export default function SearchModal({ isOpen, onClose }) {
               Open
             </span>
           </div>
-          <span>{results.length} notes</span>
+          <span className="ml-auto sm:ml-0">{results.length} notes</span>
         </div>
       </div>
     </div>

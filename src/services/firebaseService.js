@@ -10,7 +10,6 @@ import {
   onSnapshot,
   query,
   where,
-  orderBy,
   updateDoc
 } from 'firebase/firestore';
 import {
@@ -35,7 +34,6 @@ const defaultFirebaseConfig = {
 let app = null;
 let db = null;
 let auth = null;
-let isConfigured = false;
 
 export function initFirebase(customConfig = null) {
   try {
@@ -53,7 +51,6 @@ export function initFirebase(customConfig = null) {
 
     db = getFirestore(app);
     auth = getAuth(app);
-    isConfigured = true;
     return { app, db, auth };
   } catch (err) {
     console.error('Firebase initialization error:', err);
@@ -445,6 +442,43 @@ export const FirebaseService = {
     }
   },
 
+  // Toggle helpful upvote on a doubt
+  async toggleDoubtUpvote(doubtId, voterUid) {
+    try {
+      const firestore = this.getDb();
+      if (!firestore || !doubtId || !voterUid) return;
+      const docRef = doc(firestore, 'doubts', doubtId);
+      const snap = await getDoc(docRef);
+      if (!snap.exists()) return;
+      const data = snap.data();
+      const upvoters = Array.isArray(data.upvoters) ? [...data.upvoters] : [];
+      const idx = upvoters.indexOf(voterUid);
+      if (idx >= 0) {
+        upvoters.splice(idx, 1);
+      } else {
+        upvoters.push(voterUid);
+      }
+      await updateDoc(docRef, {
+        upvoters,
+        upvotes: upvoters.length
+      });
+    } catch (err) {
+      console.warn('toggleDoubtUpvote error:', err);
+    }
+  },
+
+  // Admin delete doubt
+  async deleteDoubt(doubtId) {
+    try {
+      const firestore = this.getDb();
+      if (!firestore || !doubtId) return;
+      const docRef = doc(firestore, 'doubts', doubtId);
+      await deleteDoc(docRef);
+    } catch (err) {
+      console.warn('deleteDoubt error:', err);
+    }
+  },
+
   // ==========================================
   // --- COMMUNITY NOTES CONTRIBUTION & APPROVAL ---
   // ==========================================
@@ -546,7 +580,7 @@ export const FirebaseService = {
   // --- CORE NOTES, FOLDERS & CATEGORIES ---
   // ==========================================
 
-  // Fetch approved notes (and legacy notes without status)
+  // Fetch notes from Firestore (filtering pending approval safely in NotesContext)
   async fetchNotes() {
     try {
       const firestore = this.getDb();
@@ -555,11 +589,7 @@ export const FirebaseService = {
       const snapshot = await getDocs(colRef);
       const notes = [];
       snapshot.forEach((docSnap) => {
-        const data = docSnap.data();
-        // Include if approved or legacy (undefined status)
-        if (!data.status || data.status === 'approved') {
-          notes.push({ id: docSnap.id, ...data });
-        }
+        notes.push({ id: docSnap.id, ...docSnap.data() });
       });
       return notes;
     } catch (err) {
@@ -682,7 +712,7 @@ export const FirebaseService = {
     }
   },
 
-  // Real-time listener for public notes
+  // Real-time listener for notes (with cache metadata for safe empty-state deletion sync)
   subscribeToNotes(callback) {
     try {
       const firestore = this.getDb();
@@ -691,12 +721,9 @@ export const FirebaseService = {
       return onSnapshot(colRef, (snapshot) => {
         const liveNotes = [];
         snapshot.forEach((docSnap) => {
-          const data = docSnap.data();
-          if (!data.status || data.status === 'approved') {
-            liveNotes.push({ id: docSnap.id, ...data });
-          }
+          liveNotes.push({ id: docSnap.id, ...docSnap.data() });
         });
-        callback(liveNotes);
+        callback(liveNotes, { fromCache: snapshot.metadata.fromCache });
       }, (err) => {
         console.warn('Firestore notes onSnapshot notice:', err);
       });
@@ -716,7 +743,7 @@ export const FirebaseService = {
         snapshot.forEach((docSnap) => {
           liveFolders.push({ id: docSnap.id, ...docSnap.data() });
         });
-        callback(liveFolders);
+        callback(liveFolders, { fromCache: snapshot.metadata.fromCache });
       }, (err) => {
         console.warn('Firestore folders onSnapshot notice:', err);
       });

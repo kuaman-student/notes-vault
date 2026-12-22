@@ -3,9 +3,8 @@ import { useNotes } from '../../context/NotesContext';
 import { UploadCloud, FileText, CheckCircle2, AlertCircle, X, Sparkles } from 'lucide-react';
 
 export default function FileUploadModal({ isOpen, onClose }) {
-  const { importMarkdownFiles, importJSONBackup, categories, folders } = useNotes();
+  const { importMarkdownFiles, importJSONBackup, folders } = useNotes();
   const [targetFolderId, setTargetFolderId] = useState('');
-  const [targetCategory, setTargetCategory] = useState(categories[0]?.name || 'General');
   const [dragActive, setDragActive] = useState(false);
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -40,9 +39,7 @@ export default function FileUploadModal({ isOpen, onClose }) {
   };
 
   const handleFiles = (files) => {
-    const validFiles = files.filter((f) =>
-      /\.(md|markdown|txt|json)$/i.test(f.name)
-    );
+    const validFiles = files.filter((f) => /\.(md|markdown|txt|json)$/i.test(f.name));
     if (validFiles.length === 0) {
       setStatusMessage({ type: 'error', text: 'Please select valid .md or .json files.' });
       return;
@@ -55,15 +52,19 @@ export default function FileUploadModal({ isOpen, onClose }) {
     if (selectedFiles.length === 0) return;
     setIsProcessing(true);
     try {
-      // Check if JSON file
       const jsonFile = selectedFiles.find((f) => f.name.endsWith('.json'));
       if (jsonFile) {
         const count = await importJSONBackup(jsonFile);
         setStatusMessage({ type: 'success', text: `Successfully restored ${count} notes from JSON!` });
       } else {
         const mdFiles = selectedFiles.filter((f) => /\.(md|markdown|txt)$/i.test(f.name));
-        const count = await importMarkdownFiles(mdFiles, targetFolderId || null, targetCategory);
-        setStatusMessage({ type: 'success', text: `Successfully imported ${count} Markdown note${count > 1 ? 's' : ''}!` });
+        const folderObj = folders.find((f) => f.id === targetFolderId);
+        const derivedCat = folderObj ? folderObj.name : 'General';
+        const count = await importMarkdownFiles(mdFiles, targetFolderId || null, derivedCat);
+        setStatusMessage({
+          type: 'success',
+          text: `Successfully imported ${count} Markdown note${count > 1 ? 's' : ''}!`
+        });
       }
       setTimeout(() => {
         setSelectedFiles([]);
@@ -78,19 +79,19 @@ export default function FileUploadModal({ isOpen, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md">
-      <div className="relative w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl p-6 sm:p-8 flex flex-col">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-md">
+      <div className="relative w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-8 flex flex-col max-h-[92vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center space-x-2">
             <UploadCloud className="w-5 h-5 text-teal-500" />
-            <h3 className="font-bold text-slate-900 dark:text-white text-lg">
+            <h3 className="font-bold text-slate-900 dark:text-white text-base sm:text-lg">
               Upload Notes (.md / .json)
             </h3>
           </div>
           <button
             onClick={onClose}
-            className="p-1 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+            className="p-1.5 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
           >
             <X className="w-5 h-5" />
           </button>
@@ -103,7 +104,7 @@ export default function FileUploadModal({ isOpen, onClose }) {
           onDragOver={handleDrag}
           onDrop={handleDrop}
           onClick={() => fileInputRef.current?.click()}
-          className={`my-6 p-8 border-2 border-dashed rounded-2xl flex flex-col items-center justify-center cursor-pointer transition-all ${
+          className={`my-5 p-6 sm:p-8 border-2 border-dashed rounded-2xl flex flex-col items-center justify-center cursor-pointer transition-all ${
             dragActive
               ? 'border-teal-500 bg-teal-500/10 scale-[1.01]'
               : 'border-slate-300 dark:border-slate-700 hover:border-teal-500/60 bg-slate-50 dark:bg-slate-800/40'
@@ -118,11 +119,11 @@ export default function FileUploadModal({ isOpen, onClose }) {
             className="hidden"
           />
 
-          <div className="w-14 h-14 rounded-2xl bg-teal-500/15 flex items-center justify-center text-teal-500 mb-3">
-            <UploadCloud className="w-7 h-7" />
+          <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-teal-500/15 flex items-center justify-center text-teal-500 mb-3">
+            <UploadCloud className="w-6 h-6 sm:w-7 sm:h-7" />
           </div>
 
-          <h4 className="font-semibold text-slate-900 dark:text-white text-base">
+          <h4 className="font-semibold text-slate-900 dark:text-white text-sm sm:text-base text-center">
             Drag & drop your files here
           </h4>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 text-center">
@@ -130,7 +131,7 @@ export default function FileUploadModal({ isOpen, onClose }) {
           </p>
 
           <span className="mt-4 px-3.5 py-1.5 rounded-xl bg-teal-500 text-white font-medium text-xs hover:bg-teal-600 shadow-md shadow-teal-500/20 transition">
-            Browse from Computer
+            Browse Files
           </span>
         </div>
 
@@ -173,37 +174,19 @@ export default function FileUploadModal({ isOpen, onClose }) {
         )}
 
         {/* Target Folder / Branch Selection */}
-        <div className="mb-3">
+        <div className="mb-5">
           <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
             Target Folder / Branch:
           </label>
           <select
             value={targetFolderId}
             onChange={(e) => setTargetFolderId(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500"
+            className="w-full px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500"
           >
             <option value="">📁 Root (No Folder)</option>
             {folders.map((f) => (
               <option key={f.id} value={f.id}>
                 {f.parentId ? '↳ 📂 ' : '📁 '} {f.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Assign Category for imported files */}
-        <div className="mb-4">
-          <label className="block text-[11px] font-semibold text-slate-500 dark:text-slate-400 mb-1">
-            Assign to Category:
-          </label>
-          <select
-            value={targetCategory}
-            onChange={(e) => setTargetCategory(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-xs focus:outline-none focus:border-teal-500"
-          >
-            {categories.map((c) => (
-              <option key={c.id} value={c.name}>
-                {c.icon || '📁'} {c.name}
               </option>
             ))}
           </select>

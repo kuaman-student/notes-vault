@@ -84,7 +84,7 @@ export const StorageService = {
       const db = await openDB();
       const transaction = db.transaction(STORE_FOLDERS, 'readwrite');
       const store = transaction.objectStore(STORE_FOLDERS);
-      await store.clear();
+      store.clear();
       folders.forEach((f) => store.put(f));
     } catch (e) {
       console.warn('IndexedDB folders save failed:', e);
@@ -125,17 +125,25 @@ export const StorageService = {
     const updatedFolders = folders.filter((f) => !idsToDelete.has(f.id));
     await this.saveAllFolders(updatedFolders);
 
-    // Also unassign or remove folderId from notes in deleted folders
+    // Also unassign folderId from notes in deleted folders
     const notes = await this.getAllNotes();
+    const affectedNotes = [];
     const updatedNotes = notes.map((n) => {
       if (n.folderId && idsToDelete.has(n.folderId)) {
-        return { ...n, folderId: null };
+        const updated = { ...n, folderId: null };
+        affectedNotes.push(updated);
+        return updated;
       }
       return n;
     });
     await this.saveAllNotes(updatedNotes);
 
-    return { updatedFolders, updatedNotes };
+    return {
+      updatedFolders,
+      updatedNotes,
+      deletedFolderIds: Array.from(idsToDelete),
+      affectedNotes
+    };
   },
 
   async updateFolder(folderId, updatedData) {
@@ -187,7 +195,7 @@ export const StorageService = {
       const db = await openDB();
       const transaction = db.transaction(STORE_CATEGORIES, 'readwrite');
       const store = transaction.objectStore(STORE_CATEGORIES);
-      await store.clear();
+      store.clear();
       categories.forEach((cat) => store.put(cat));
     } catch (e) {
       console.warn('IndexedDB categories save failed:', e);
@@ -270,7 +278,7 @@ export const StorageService = {
       const db = await openDB();
       const transaction = db.transaction(STORE_NOTES, 'readwrite');
       const store = transaction.objectStore(STORE_NOTES);
-      await store.clear();
+      store.clear();
       notes.forEach((note) => store.put(note));
     } catch (e) {
       console.warn('IndexedDB save failed:', e);
@@ -416,8 +424,9 @@ ${note.content}
       }
     }
 
-    const wordCount = content.split(/\s+/).length;
+    const wordCount = content.split(/\s+/).filter(Boolean).length;
     const minutes = Math.max(1, Math.ceil(wordCount / 200));
+    const nowIso = new Date().toISOString();
 
     return {
       id: `note-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -429,7 +438,10 @@ ${note.content}
       readTime: `${minutes} min read`,
       revisionStatus: 'need_revision',
       isBookmarked: false,
-      lastUpdated: new Date().toISOString().slice(0, 10),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      lastUpdated: nowIso.slice(0, 10),
+      timestamp: Date.now(),
       summary: content.slice(0, 160).replace(/[#*`_>]/g, '').trim() + '...',
       content
     };

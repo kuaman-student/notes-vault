@@ -1,6 +1,6 @@
 import React from 'react';
 import { useSecurity } from '../../context/SecurityContext';
-import { ShieldCheck, Lock, Sliders, Sparkles } from 'lucide-react';
+import { Lock, Sliders } from 'lucide-react';
 
 export default function AdminFloatingPill() {
   const { isUnlocked, lockVault, setIsAdminStudioOpen } = useSecurity();
@@ -8,7 +8,7 @@ export default function AdminFloatingPill() {
   if (!isUnlocked) return null;
 
   return (
-    <div className="fixed bottom-5 right-5 z-40 flex items-center space-x-2 bg-slate-900/95 border border-teal-500/50 rounded-2xl p-1.5 shadow-2xl backdrop-blur-xl animate-fade-in font-mono text-xs">
+    <div className="fixed bottom-5 right-5 z-40 flex items-center space-x-2 bg-slate-900/95 border border-teal-500/50 rounded-2xl p-1.5 shadow-2xl backdrop-blur-xl animate-fade-in font-mono text-xs no-print">
       <div className="flex items-center space-x-2 px-2.5 py-1 text-teal-400">
         <span className="w-2 h-2 rounded-full bg-teal-400 animate-ping" />
         <span className="font-bold hidden sm:inline">Admin Mode Active</span>

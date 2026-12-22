@@ -1,13 +1,11 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNotes } from '../../context/NotesContext';
-import { useSecurity } from '../../context/SecurityContext';
 import { SmartQuizEngine } from '../../services/smartQuizEngine';
 import confetti from 'canvas-confetti';
 import {
   Brain,
   CheckCircle2,
   XCircle,
-  AlertCircle,
   Clock,
   Award,
   Sparkles,
@@ -19,28 +17,22 @@ import {
   Check,
   ChevronRight,
   Zap,
-  BarChart2,
   X,
   Flame,
   BookOpen,
-  ArrowRight,
-  Filter
+  ArrowRight
 } from 'lucide-react';
 
 export default function QuizArenaModal({ isOpen, onClose }) {
   const {
     notes,
     folders,
-    categories,
     quizzes,
     saveQuizAttempt,
     deleteQuizAttempt,
     clearAllQuizAttempts,
-    quizSelectedNoteIds,
-    setQuizSelectedNoteIds
+    quizSelectedNoteIds
   } = useNotes();
-
-  const { requireAuth } = useSecurity();
 
   // Active view: 'setup' | 'playing' | 'result' | 'vault'
   const [view, setView] = useState('setup');
@@ -66,16 +58,16 @@ export default function QuizArenaModal({ isOpen, onClose }) {
 
   // Initialize selected notes from context when modal opens
   useEffect(() => {
-    if (isOpen) {
+    if (!isOpen) return;
+    queueMicrotask(() => {
       if (quizSelectedNoteIds && quizSelectedNoteIds.length > 0) {
         setSelectedNoteIds(quizSelectedNoteIds);
         setView('setup');
-      } else if (selectedNoteIds.length === 0 && notes.length > 0) {
-        // Default select all or first note
-        setSelectedNoteIds(notes.slice(0, 3).map((n) => n.id));
+      } else if (notes.length > 0) {
+        setSelectedNoteIds((prev) => (prev.length === 0 ? notes.slice(0, 3).map((n) => n.id) : prev));
       }
-    }
-  }, [isOpen, quizSelectedNoteIds]);
+    });
+  }, [isOpen, quizSelectedNoteIds, notes]);
 
   // Quiz timer ticker
   useEffect(() => {
@@ -217,19 +209,15 @@ export default function QuizArenaModal({ isOpen, onClose }) {
   };
 
   const handleDeleteQuiz = (id) => {
-    requireAuth(() => {
-      if (confirm('Delete this saved quiz attempt?')) {
-        deleteQuizAttempt(id);
-      }
-    });
+    if (confirm('Delete this quiz attempt from your Quiz Vault?')) {
+      deleteQuizAttempt(id);
+    }
   };
 
   const handleClearAll = () => {
-    requireAuth(() => {
-      if (confirm('Are you sure you want to clear ALL saved quiz records?')) {
-        clearAllQuizAttempts();
-      }
-    });
+    if (confirm('Are you sure you want to clear all your saved quiz records?')) {
+      clearAllQuizAttempts();
+    }
   };
 
   // Retake a previously saved quiz
@@ -431,8 +419,8 @@ export default function QuizArenaModal({ isOpen, onClose }) {
                   </span>
                   <span>Number of Questions</span>
                 </label>
-                <div className="grid grid-cols-5 gap-1.5">
-                  {[3, 5, 10, 15, 20].map((num) => (
+                <div className="grid grid-cols-6 gap-1.5">
+                  {[3, 5, 10, 15, 20, 30].map((num) => (
                     <button
                       key={num}
                       type="button"
@@ -564,7 +552,7 @@ export default function QuizArenaModal({ isOpen, onClose }) {
                 </div>
               </div>
 
-              {/* Progress Bar */}
+            {/* Progress Bar + Question Navigator Pills */}
               <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
                 <div
                   className="h-full bg-gradient-to-r from-teal-500 to-indigo-500 transition-all duration-300"
@@ -572,6 +560,29 @@ export default function QuizArenaModal({ isOpen, onClose }) {
                     width: `${((currentIndex + 1) / currentQuestions.length) * 100}%`
                   }}
                 />
+              </div>
+
+              <div className="flex items-center gap-1 mt-2.5 overflow-x-auto no-scrollbar pb-1">
+                {currentQuestions.map((_, idx) => {
+                  const answered = userAnswers[idx] !== undefined;
+                  const active = idx === currentIndex;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setCurrentIndex(idx)}
+                      className={`w-6 h-6 rounded-lg text-[10px] font-mono font-bold shrink-0 transition ${
+                        active
+                          ? 'bg-teal-500 text-white ring-2 ring-teal-400/50'
+                          : answered
+                          ? 'bg-indigo-500/30 text-indigo-200 border border-indigo-500/40'
+                          : 'bg-slate-950 text-slate-500 border border-slate-800 hover:text-white'
+                      }`}
+                    >
+                      {idx + 1}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

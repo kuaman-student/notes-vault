@@ -1,9 +1,25 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import { Copy, Check, Terminal, ExternalLink } from 'lucide-react';
+
+// Deterministic rehype plugin that tags every task-list checkbox with its 0-based order index
+function rehypeIndexedCheckboxes() {
+  return (tree) => {
+    let idx = 0;
+    const walk = (node) => {
+      if (node.type === 'element' && node.tagName === 'input' && node.properties?.type === 'checkbox') {
+        node.properties['data-checkbox-index'] = idx++;
+      }
+      if (Array.isArray(node.children)) {
+        node.children.forEach(walk);
+      }
+    };
+    walk(tree);
+  };
+}
 
 function CodeBlock({ inline, className, children, ...props }) {
   const [copied, setCopied] = useState(false);
@@ -17,10 +33,13 @@ function CodeBlock({ inline, className, children, ...props }) {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  if (inline) {
+  // Detect true inline code vs fenced code blocks cleanly in react-markdown v10
+  const isInlineCode = inline || (!className && !codeString.includes('\n'));
+
+  if (isInlineCode && !className?.includes('language-')) {
     return (
       <code
-        className="px-1.5 py-0.5 rounded text-sm font-mono bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-500/20"
+        className="px-1.5 py-0.5 rounded text-sm font-mono bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-500/20 break-words"
         {...props}
       >
         {children}
@@ -38,6 +57,7 @@ function CodeBlock({ inline, className, children, ...props }) {
           </span>
         </div>
         <button
+          type="button"
           onClick={handleCopy}
           className="flex items-center space-x-1.5 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-all text-xs"
           title="Copy code"
@@ -64,12 +84,23 @@ function CodeBlock({ inline, className, children, ...props }) {
   );
 }
 
-export default function MarkdownRenderer({ content }) {
+function sanitizeHref(href) {
+  if (!href || typeof href !== 'string') return '#';
+  const trimmed = href.trim();
+  if (/^(javascript|data|vbscript):/i.test(trimmed)) return '#';
+  return trimmed;
+}
+
+export default function MarkdownRenderer({ content, noteId, noteChecklists, toggleChecklistItem }) {
+  const savedChecks = useMemo(() => {
+    return (noteId && noteChecklists && noteChecklists[noteId]) || {};
+  }, [noteId, noteChecklists]);
+
   return (
     <div className="markdown-body max-w-none prose dark:prose-invert">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[rehypeKatex]}
+        rehypePlugins={[rehypeKatex, rehypeIndexedCheckboxes]}
         components={{
           code: CodeBlock,
           h1: ({ children }) => (
@@ -113,13 +144,11 @@ export default function MarkdownRenderer({ content }) {
           li: ({ children }) => (
             <li className="leading-relaxed pl-1 marker:text-teal-500">{children}</li>
           ),
-          blockquote: ({ children }) => {
-            return (
-              <blockquote className="my-5 p-4 rounded-xl border-l-4 border-teal-500 bg-teal-500/5 dark:bg-teal-500/10 text-slate-800 dark:text-slate-200 shadow-sm">
-                {children}
-              </blockquote>
-            );
-          },
+          blockquote: ({ children }) => (
+            <blockquote className="my-5 p-4 rounded-xl border-l-4 border-teal-500 bg-teal-500/5 dark:bg-teal-500/10 text-slate-800 dark:text-slate-200 shadow-sm">
+              {children}
+            </blockquote>
+          ),
           table: ({ children }) => (
             <div className="overflow-x-auto my-6 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
               <table className="w-full text-left text-sm text-slate-700 dark:text-slate-300">
@@ -139,7 +168,7 @@ export default function MarkdownRenderer({ content }) {
           hr: () => <hr className="my-8 border-slate-200 dark:border-slate-800" />,
           a: ({ href, children }) => (
             <a
-              href={href}
+              href={sanitizeHref(href)}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-0.5 text-teal-600 dark:text-teal-400 font-medium hover:underline"
@@ -148,21 +177,34 @@ export default function MarkdownRenderer({ content }) {
               <ExternalLink className="w-3 h-3 ml-0.5 inline" />
             </a>
           ),
-          input: ({ type, checked, ...props }) => {
+          input: ({ type, checked, 'data-checkbox-index': cbIndex, ...props }) => {
             if (type === 'checkbox') {
+              const hasIndex = cbIndex !== undefined && cbIndex !== null;
+              const isInteractive = Boolean(noteId && toggleChecklistItem && hasIndex);
+              const currentChecked =
+                hasIndex && savedChecks[cbIndex] !== undefined
+                  ? Boolean(savedChecks[cbIndex])
+                  : Boolean(checked);
+
               return (
                 <input
-                  type="checkbox"
-                  defaultChecked={checked}
-                  className="w-4 h-4 rounded text-teal-500 bg-slate-900 border-slate-700 focus:ring-teal-500 mr-2 cursor-pointer transition accent-teal-500 inline-block align-middle"
-                  disabled={false}
-                  onClick={(e) => e.stopPropagation()}
                   {...props}
+                  type="checkbox"
+                  checked={currentChecked}
+                  readOnly={!isInteractive}
+                  disabled={false}
+                  onChange={() => {
+                    if (isInteractive) {
+                      toggleChecklistItem(noteId, cbIndex);
+                    }
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-4 h-4 rounded text-teal-500 bg-slate-200 dark:bg-slate-900 border-slate-400 dark:border-slate-700 focus:ring-teal-500 mr-2 cursor-pointer transition accent-teal-500 inline-block align-middle"
                 />
               );
             }
             return <input type={type} {...props} />;
-          },
+          }
         }}
       >
         {content}

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNotes } from '../../context/NotesContext';
-import { FolderPlus, Trash2, Edit2, X, Plus, Layers, Check, Palette } from 'lucide-react';
+import { Trash2, X, Plus, Layers, Check } from 'lucide-react';
 
 const EMOJI_OPTIONS = ['⚡', '💻', '🧠', '🎯', '🚀', '📚', '🛡️', '🌐', '📦', '🔥', '💡', '🤖', '📊', '🎨'];
 const COLOR_OPTIONS = [

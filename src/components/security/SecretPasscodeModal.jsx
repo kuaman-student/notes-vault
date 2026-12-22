@@ -10,8 +10,6 @@ import {
   Lock,
   Terminal,
   Clock,
-  AlertTriangle,
-  Flame,
   Shield
 } from 'lucide-react';
 

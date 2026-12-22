@@ -20,38 +20,37 @@ export default function NoteEditorModal({ isOpen, onClose }) {
   const {
     editingNote,
     saveNote,
-    categories,
     folders,
-    setIsCategoryModalOpen,
     setIsFolderModalOpen,
     setFolderModalParentId
   } = useNotes();
 
   const [title, setTitle] = useState('');
   const [folderId, setFolderId] = useState('');
-  const [category, setCategory] = useState(categories[0]?.name || 'General');
-  const [difficulty, setDifficulty] = useState('Intermediate');
   const [tagsInput, setTagsInput] = useState('');
   const [content, setContent] = useState('');
-  const [viewMode, setViewMode] = useState(() => (typeof window !== 'undefined' && window.innerWidth < 768 ? 'edit' : 'split'));
+  const [viewMode, setViewMode] = useState(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 'edit' : 'split'
+  );
 
   useEffect(() => {
-    if (editingNote) {
-      setTitle(editingNote.title || '');
-      setFolderId(editingNote.folderId || '');
-      setCategory(editingNote.category || categories[0]?.name || 'General');
-      setDifficulty(editingNote.difficulty || 'Intermediate');
-      setTagsInput(editingNote.tags ? editingNote.tags.join(', ') : '');
-      setContent(editingNote.content || '');
-    } else {
-      setTitle('');
-      setFolderId('');
-      setCategory(categories[0]?.name || 'General');
-      setDifficulty('Intermediate');
-      setTagsInput('');
-      setContent('# New Note Title\n\nWrite your notes here in **Markdown**.\n\n## Core Concepts\n\n- Key Point 1\n- Key Point 2\n');
-    }
-  }, [editingNote, isOpen, categories]);
+    if (!isOpen) return;
+    queueMicrotask(() => {
+      if (editingNote) {
+        setTitle(editingNote.title || '');
+        setFolderId(editingNote.folderId || '');
+        setTagsInput(editingNote.tags ? editingNote.tags.join(', ') : '');
+        setContent(editingNote.content || '');
+      } else {
+        setTitle('');
+        setFolderId('');
+        setTagsInput('');
+        setContent(
+          '# New Note Title\n\nWrite your notes here in **Markdown**.\n\n## Core Concepts\n\n- **Concept 1**: Explanation\n- **Concept 2**: Explanation\n'
+        );
+      }
+    });
+  }, [editingNote, isOpen]);
 
   if (!isOpen) return null;
 
@@ -78,24 +77,24 @@ export default function NoteEditorModal({ isOpen, onClose }) {
 
     const tags = tagsInput
       .split(',')
-      .map((t) => t.trim())
+      .map((t) => t.trim().replace(/^#/, ''))
       .filter(Boolean);
 
-    const wordCount = content.split(/\s+/).length;
+    const targetFolder = folders.find((f) => f.id === folderId);
+    const derivedCategory = targetFolder ? targetFolder.name : 'General';
+    const wordCount = content.split(/\s+/).filter(Boolean).length;
     const readTime = `${Math.max(1, Math.ceil(wordCount / 200))} min read`;
 
     const notePayload = {
       ...(editingNote || {}),
       title: title.trim(),
       folderId: folderId || null,
-      category: category || 'General',
-      difficulty,
+      category: derivedCategory,
+      difficulty: editingNote?.difficulty || 'Intermediate',
       tags: tags.length > 0 ? tags : ['General'],
       readTime,
       summary: content.slice(0, 160).replace(/[#*`_>]/g, '').trim() + '...',
-      content,
-      revisionStatus: editingNote?.revisionStatus || 'need_revision',
-      isBookmarked: editingNote?.isBookmarked || false
+      content
     };
 
     saveNote(notePayload);
@@ -118,8 +117,8 @@ export default function NoteEditorModal({ isOpen, onClose }) {
         <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-950/50">
           <div className="flex items-center space-x-2 sm:space-x-3">
             <span className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-teal-500 animate-pulse" />
-            <h3 className="font-bold text-slate-900 dark:text-white text-sm sm:text-lg truncate max-w-[120px] xs:max-w-xs">
-              {editingNote ? 'Edit Note' : 'Create Note'}
+            <h3 className="font-bold text-slate-900 dark:text-white text-sm sm:text-lg truncate max-w-[140px] xs:max-w-xs">
+              {editingNote?.id ? 'Edit Note' : 'Create Note'}
             </h3>
           </div>
 
@@ -173,7 +172,7 @@ export default function NoteEditorModal({ isOpen, onClose }) {
           </div>
         </div>
 
-        {/* Note Metadata Fields */}
+        {/* Note Metadata Fields (Title, Folder Branch, Tags) */}
         <div className="px-3 sm:px-6 py-2.5 sm:py-3 border-b border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-4 gap-2 sm:gap-3 bg-white dark:bg-slate-900">
           <div className="sm:col-span-2">
             <input
@@ -185,7 +184,6 @@ export default function NoteEditorModal({ isOpen, onClose }) {
             />
           </div>
 
-          {/* Folder / Branch Selector */}
           <div className="flex items-center space-x-1.5">
             <select
               value={folderId}
@@ -212,7 +210,6 @@ export default function NoteEditorModal({ isOpen, onClose }) {
             </button>
           </div>
 
-          {/* Tags */}
           <div>
             <input
               type="text"
@@ -225,7 +222,7 @@ export default function NoteEditorModal({ isOpen, onClose }) {
         </div>
 
         {/* Toolbar */}
-        <div className="px-6 py-2 border-b border-slate-200 dark:border-slate-800 flex items-center space-x-1 overflow-x-auto bg-slate-50 dark:bg-slate-950/30 text-slate-600 dark:text-slate-400">
+        <div className="px-3 sm:px-6 py-2 border-b border-slate-200 dark:border-slate-800 flex items-center space-x-1 overflow-x-auto no-scrollbar bg-slate-50 dark:bg-slate-950/30 text-slate-600 dark:text-slate-400">
           <button
             onClick={() => insertSnippet('**', '**')}
             className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 transition text-xs flex items-center space-x-1"
@@ -263,7 +260,7 @@ export default function NoteEditorModal({ isOpen, onClose }) {
           </button>
           <button
             onClick={() => insertSnippet('$$\n', '\n$$')}
-            className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 transition text-xs font-mono font-bold"
+            className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 transition text-xs font-mono font-bold shrink-0"
             title="LaTeX Math Equation"
           >
             $f(x)$

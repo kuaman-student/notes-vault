@@ -1,34 +1,119 @@
-import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { StorageService, DEFAULT_CATEGORIES } from '../services/storageService';
 import { FirebaseService } from '../services/firebaseService';
-import { INITIAL_FOLDERS, INITIAL_NOTES } from '../data/initialNotes';
+import { INITIAL_FOLDERS } from '../data/initialNotes';
 import { useAuth } from './AuthContext';
 import confetti from 'canvas-confetti';
 
 const NotesContext = createContext();
 
+const POMODORO_DURATIONS = {
+  focus: 25 * 60,
+  shortBreak: 5 * 60,
+  longBreak: 15 * 60
+};
+
+function getQuizCacheKey(uid) {
+  return uid ? `nexus_user_quizzes_${uid}` : 'nexus_guest_quizzes';
+}
+
+function getChecklistCacheKey(uid) {
+  return uid ? `nexus_user_checklists_${uid}` : 'nexus_guest_checklists';
+}
+
+function readLocalJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export function NotesProvider({ children }) {
   const { user } = useAuth();
-  const [userProgress, setUserProgress] = useState(() => {
-    try {
-      const saved = localStorage.getItem('nexus_user_progress_cache');
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
-    }
-  });
+  const userUid = user?.uid || null;
+  const userUidRef = useRef(userUid);
+  useEffect(() => {
+    userUidRef.current = userUid;
+  }, [userUid]);
+
+  const [userProgress, setUserProgress] = useState(() =>
+    readLocalJson(userUid ? `nexus_user_progress_${userUid}` : 'nexus_guest_progress', {})
+  );
   const [isContributeModalOpen, setIsContributeModalOpen] = useState(false);
-  const [notes, setNotes] = useState([]);
+  const [rawNotes, setRawNotes] = useState([]);
   const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
   const [rawFolders, setRawFolders] = useState(INITIAL_FOLDERS);
   const [expandedFolderIds, setExpandedFolderIds] = useState(() => new Set());
-  const [quizzes, setQuizzes] = useState([]);
+  const [quizzes, setQuizzes] = useState(() => readLocalJson(getQuizCacheKey(userUid), []));
   const [isLoading, setIsLoading] = useState(true);
-  const [cloudSyncStatus, setCloudSyncStatus] = useState('connecting'); // 'synced', 'syncing', 'error'
+  const [cloudSyncStatus, setCloudSyncStatus] = useState('connecting');
 
-  // Decoupled Folder Expansion State:
-  // Folders default to closed so only root folders are visible.
-  // Creating or deleting folders will NEVER cause other folders to auto-expand!
+  // Interactive Checklist Persistence (per-user + synced to Firestore userProgress)
+  const [localChecklists, setLocalChecklists] = useState(() =>
+    readLocalJson(getChecklistCacheKey(userUid), {})
+  );
+
+  // Shared Pomodoro Focus Timer State
+  const [pomodoroMode, setPomodoroMode] = useState('focus');
+  const [pomodoroTimeLeft, setPomodoroTimeLeft] = useState(POMODORO_DURATIONS.focus);
+  const [pomodoroIsRunning, setPomodoroIsRunning] = useState(false);
+  const [pomodoroSessions, setPomodoroSessions] = useState(0);
+
+  useEffect(() => {
+    if (!pomodoroIsRunning) return;
+    const interval = setInterval(() => {
+      setPomodoroTimeLeft((prev) => {
+        if (prev <= 1) {
+          setPomodoroIsRunning(false);
+          try {
+            confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } });
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) {
+              const audioCtx = new AudioCtx();
+              const osc = audioCtx.createOscillator();
+              osc.type = 'sine';
+              osc.frequency.setValueAtTime(800, audioCtx.currentTime);
+              osc.connect(audioCtx.destination);
+              osc.start();
+              osc.stop(audioCtx.currentTime + 0.4);
+            }
+          } catch {}
+
+          setPomodoroMode((currMode) => {
+            if (currMode === 'focus') {
+              setPomodoroSessions((s) => s + 1);
+              setPomodoroTimeLeft(POMODORO_DURATIONS.shortBreak);
+              return 'shortBreak';
+            }
+            setPomodoroTimeLeft(POMODORO_DURATIONS.focus);
+            return 'focus';
+          });
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [pomodoroIsRunning]);
+
+  const setPomodoroTimerMode = useCallback((newMode) => {
+    setPomodoroMode(newMode);
+    setPomodoroIsRunning(false);
+    setPomodoroTimeLeft(POMODORO_DURATIONS[newMode] || POMODORO_DURATIONS.focus);
+  }, []);
+
+  const togglePomodoro = useCallback(() => {
+    setPomodoroIsRunning((prev) => !prev);
+  }, []);
+
+  const resetPomodoro = useCallback(() => {
+    setPomodoroIsRunning(false);
+    setPomodoroTimeLeft(POMODORO_DURATIONS[pomodoroMode] || POMODORO_DURATIONS.focus);
+  }, [pomodoroMode]);
+
+  // Decoupled Folder Expansion State (default closed so only root folders show)
   const folders = useMemo(() => {
     return rawFolders.map((f) => ({
       ...f,
@@ -36,10 +121,8 @@ export function NotesProvider({ children }) {
     }));
   }, [rawFolders, expandedFolderIds]);
 
-  // View Mode: 'tree' (branch-wise folder tree matching screenshot) or 'list'
   const [sidebarViewMode, setSidebarViewMode] = useState('tree');
 
-  // Helper to extract note ID from URL hash (#note=xyz)
   const getNoteIdFromHash = () => {
     try {
       const hash = window.location.hash;
@@ -50,7 +133,6 @@ export function NotesProvider({ children }) {
     }
   };
 
-  // Filters & Active Selection (default to hash or null for Dashboard Home)
   const [selectedNoteId, setSelectedNoteIdState] = useState(() => getNoteIdFromHash());
   const [lastViewedNoteId, setLastViewedNoteId] = useState(() => {
     return localStorage.getItem('nexus_last_viewed_note_id') || null;
@@ -58,32 +140,61 @@ export function NotesProvider({ children }) {
   const [selectedFolderId, setSelectedFolderId] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedTag, setSelectedTag] = useState(null);
-  const [statusFilter, setStatusFilter] = useState('all'); // 'all', 'mastered', 'need_revision', 'bookmarked'
+  const [statusFilter, setStatusFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Interactive Checklist Persistence
-  const [noteChecklists, setNoteChecklists] = useState(() => {
-    try {
-      const saved = localStorage.getItem('nexus_note_checklists_v2');
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
-    }
-  });
+  // Merge per-user Firestore checklists with local cache
+  const noteChecklists = useMemo(() => {
+    const merged = { ...localChecklists };
+    Object.entries(userProgress || {}).forEach(([nId, prog]) => {
+      if (prog && prog.checklist && typeof prog.checklist === 'object') {
+        merged[nId] = { ...(merged[nId] || {}), ...prog.checklist };
+      }
+    });
+    return merged;
+  }, [localChecklists, userProgress]);
 
-  const toggleChecklistItem = (noteId, itemIndex) => {
-    setNoteChecklists((prev) => {
-      const current = prev[noteId] ? { ...prev[noteId] } : {};
-      current[itemIndex] = !current[itemIndex];
-      const updated = { ...prev, [noteId]: current };
+  const toggleChecklistItem = async (noteId, itemIndex) => {
+    if (!noteId) return;
+    const currentNoteChecks = noteChecklists[noteId] ? { ...noteChecklists[noteId] } : {};
+    const nextNoteChecks = {
+      ...currentNoteChecks,
+      [itemIndex]: !currentNoteChecks[itemIndex]
+    };
+
+    setLocalChecklists((prev) => {
+      const updated = { ...prev, [noteId]: nextNoteChecks };
       try {
-        localStorage.setItem('nexus_note_checklists_v2', JSON.stringify(updated));
+        localStorage.setItem(getChecklistCacheKey(userUid), JSON.stringify(updated));
       } catch {}
       return updated;
     });
+
+    setUserProgress((prev) => {
+      const updated = {
+        ...prev,
+        [noteId]: {
+          ...(prev[noteId] || {}),
+          checklist: nextNoteChecks,
+          updatedAt: new Date().toISOString()
+        }
+      };
+      try {
+        localStorage.setItem(
+          userUid ? `nexus_user_progress_${userUid}` : 'nexus_guest_progress',
+          JSON.stringify(updated)
+        );
+      } catch {}
+      return updated;
+    });
+
+    if (userUid) {
+      await FirebaseService.saveUserNoteProgress(userUid, noteId, {
+        checklist: nextNoteChecks
+      });
+    }
   };
 
-  // Safe note selection with URL Hash Sync
   const setSelectedNoteId = (id) => {
     setSelectedNoteIdState(id);
     if (id) {
@@ -91,7 +202,9 @@ export function NotesProvider({ children }) {
         window.location.hash = `note=${encodeURIComponent(id)}`;
       } catch {}
       setLastViewedNoteId(id);
-      localStorage.setItem('nexus_last_viewed_note_id', id);
+      try {
+        localStorage.setItem('nexus_last_viewed_note_id', id);
+      } catch {}
     } else {
       try {
         if (window.location.hash) {
@@ -103,14 +216,15 @@ export function NotesProvider({ children }) {
     }
   };
 
-  // Listen to browser hash navigation (Back/Forward buttons)
   useEffect(() => {
     const handleHashChange = () => {
       const noteId = getNoteIdFromHash();
       setSelectedNoteIdState(noteId);
       if (noteId) {
         setLastViewedNoteId(noteId);
-        localStorage.setItem('nexus_last_viewed_note_id', noteId);
+        try {
+          localStorage.setItem('nexus_last_viewed_note_id', noteId);
+        } catch {}
       }
     };
     window.addEventListener('hashchange', handleHashChange);
@@ -135,7 +249,6 @@ export function NotesProvider({ children }) {
   const [isQuizModalOpen, setIsQuizModalOpen] = useState(false);
   const [quizSelectedNoteIds, setQuizSelectedNoteIds] = useState([]);
   const [scratchpadText, setScratchpadText] = useState(() => StorageService.getScratchpad());
-
   const [editingNote, setEditingNote] = useState(null);
 
   // Load notes, folders & categories on mount with Firebase Cloud sync
@@ -146,13 +259,11 @@ export function NotesProvider({ children }) {
     async function loadData() {
       setIsLoading(true);
       try {
-        // Clean wipe previous default dummy notes so user starts with a completely blank canvas
         if (!localStorage.getItem('nexus_empty_notes_flag_v2')) {
           await StorageService.clearAllNotesAndFolders();
           localStorage.setItem('nexus_empty_notes_flag_v2', 'true');
         }
 
-        // 1. Instant local IndexedDB load (0ms latency)
         const [loadedCats, loadedFolders, loadedNotes, loadedQuizzes] = await Promise.all([
           StorageService.getAllCategories(),
           StorageService.getAllFolders(),
@@ -162,18 +273,24 @@ export function NotesProvider({ children }) {
 
         setCategories(loadedCats.length > 0 ? loadedCats : DEFAULT_CATEGORIES);
         setRawFolders(loadedFolders || []);
-        setNotes(loadedNotes || []);
-        if (!user) {
-          setQuizzes(loadedQuizzes || []);
+        setRawNotes(loadedNotes || []);
+
+        // Migrate any legacy guest quizzes once if guest cache is empty
+        if (!userUidRef.current && loadedQuizzes && loadedQuizzes.length > 0) {
+          const existingGuest = readLocalJson('nexus_guest_quizzes', []);
+          if (existingGuest.length === 0) {
+            try {
+              localStorage.setItem('nexus_guest_quizzes', JSON.stringify(loadedQuizzes));
+            } catch {}
+            setQuizzes(loadedQuizzes);
+          }
         }
 
-        // Only select note if specified in URL hash, otherwise keep null for Dashboard
         const hashNoteId = getNoteIdFromHash();
         if (hashNoteId && loadedNotes && loadedNotes.some((n) => n.id === hashNoteId)) {
           setSelectedNoteIdState(hashNoteId);
         }
 
-        // 2. Asynchronous Cloud Fetch from Firebase (notes-vault-dfc48)
         try {
           setCloudSyncStatus('syncing');
           const [cloudNotes, cloudFolders, cloudCategories] = await Promise.all([
@@ -183,7 +300,7 @@ export function NotesProvider({ children }) {
           ]);
 
           if (cloudNotes && cloudNotes.length > 0) {
-            setNotes(cloudNotes);
+            setRawNotes(cloudNotes);
             await StorageService.saveAllNotes(cloudNotes);
             if (hashNoteId && cloudNotes.some((n) => n.id === hashNoteId)) {
               setSelectedNoteIdState(hashNoteId);
@@ -204,16 +321,15 @@ export function NotesProvider({ children }) {
           setCloudSyncStatus('error');
         }
 
-        // 3. Real-time Firebase listeners for shared notes and folders
-        unsubscribeNotes = FirebaseService.subscribeToNotes((liveNotes) => {
-          if (liveNotes && liveNotes.length > 0) {
-            setNotes(liveNotes);
+        unsubscribeNotes = FirebaseService.subscribeToNotes((liveNotes, meta) => {
+          if (Array.isArray(liveNotes) && (!meta?.fromCache || liveNotes.length > 0)) {
+            setRawNotes(liveNotes);
             StorageService.saveAllNotes(liveNotes);
           }
         });
 
-        unsubscribeFolders = FirebaseService.subscribeToFolders((liveFolders) => {
-          if (liveFolders && liveFolders.length > 0) {
+        unsubscribeFolders = FirebaseService.subscribeToFolders((liveFolders, meta) => {
+          if (Array.isArray(liveFolders) && (!meta?.fromCache || liveFolders.length > 0)) {
             setRawFolders(liveFolders);
             StorageService.saveAllFolders(liveFolders);
           }
@@ -233,39 +349,40 @@ export function NotesProvider({ children }) {
     };
   }, []);
 
-  // Real-time synchronization of personalized user progress & scoped quizzes
+  // Real-time synchronization of personalized user progress, checklists & scoped quizzes
   useEffect(() => {
     let unsubscribeUserProgress = () => {};
     let unsubscribeUserQuizzes = () => {};
 
-    if (user?.uid) {
-      // 1. Fetch & Subscribe to current user's revisionStatus & bookmarks
-      unsubscribeUserProgress = FirebaseService.subscribeToUserProgress(user.uid, (cloudProgress) => {
+    queueMicrotask(() => {
+      if (userUid) {
+        setUserProgress(readLocalJson(`nexus_user_progress_${userUid}`, {}));
+        setLocalChecklists(readLocalJson(getChecklistCacheKey(userUid), {}));
+        setQuizzes(readLocalJson(getQuizCacheKey(userUid), []));
+      } else {
+        setUserProgress(readLocalJson('nexus_guest_progress', {}));
+        setLocalChecklists(readLocalJson(getChecklistCacheKey(null), {}));
+        setQuizzes(readLocalJson(getQuizCacheKey(null), []));
+      }
+    });
+
+    if (userUid) {
+      unsubscribeUserProgress = FirebaseService.subscribeToUserProgress(userUid, (cloudProgress) => {
         if (cloudProgress) {
           setUserProgress(cloudProgress);
           try {
-            localStorage.setItem(`nexus_user_progress_${user.uid}`, JSON.stringify(cloudProgress));
+            localStorage.setItem(`nexus_user_progress_${userUid}`, JSON.stringify(cloudProgress));
           } catch {}
         }
       });
 
-      // 2. Fetch & Subscribe to current user's scoped quizzes
-      unsubscribeUserQuizzes = FirebaseService.subscribeToUserQuizzes(user.uid, (cloudQuizzes) => {
+      unsubscribeUserQuizzes = FirebaseService.subscribeToUserQuizzes(userUid, (cloudQuizzes) => {
         if (cloudQuizzes) {
           setQuizzes(cloudQuizzes);
-          StorageService.saveAllQuizzes(cloudQuizzes);
+          try {
+            localStorage.setItem(getQuizCacheKey(userUid), JSON.stringify(cloudQuizzes));
+          } catch {}
         }
-      });
-    } else {
-      // Guest Mode: load from local storage only
-      try {
-        const guestProgress = localStorage.getItem('nexus_guest_progress');
-        setUserProgress(guestProgress ? JSON.parse(guestProgress) : {});
-      } catch {
-        setUserProgress({});
-      }
-      StorageService.getAllQuizzes().then((localQuizzes) => {
-        setQuizzes(localQuizzes || []);
       });
     }
 
@@ -273,120 +390,100 @@ export function NotesProvider({ children }) {
       unsubscribeUserProgress();
       unsubscribeUserQuizzes();
     };
-  }, [user?.uid]);
+  }, [userUid]);
 
-  // Sync scratchpad
   const updateScratchpad = (text) => {
     setScratchpadText(text);
     StorageService.saveScratchpad(text);
   };
 
-  // Public notes: pending approval notes are hidden from public students unless they authored it
+  // Visibility filter: approved notes + current user's own pending contributions
   const publicNotes = useMemo(() => {
-    return notes.filter((n) => {
+    return rawNotes.filter((n) => {
       if (n.status === 'pending_approval') {
-        return user?.uid && n.authorUid === user.uid;
+        return userUid && n.authorUid === userUid;
       }
       return true;
     });
-  }, [notes, user?.uid]);
+  }, [rawNotes, userUid]);
 
-  // Compute active note with personalized user progress (returns null for Dashboard)
+  // Personalized view of notes (strictly scoped per-user bookmarks & revisionStatus!)
+  const notes = useMemo(() => {
+    return publicNotes.map((note) => {
+      const prog = userProgress[note.id];
+      return {
+        ...note,
+        isBookmarked: prog?.isBookmarked !== undefined ? Boolean(prog.isBookmarked) : false,
+        revisionStatus: prog?.revisionStatus || 'need_revision'
+      };
+    });
+  }, [publicNotes, userProgress]);
+
   const activeNote = useMemo(() => {
-    if (!publicNotes.length || !selectedNoteId) return null;
-    const note = publicNotes.find((n) => n.id === selectedNoteId);
-    if (!note) return null;
-    const prog = userProgress[note.id];
-    return {
-      ...note,
-      isBookmarked: prog?.isBookmarked !== undefined ? prog.isBookmarked : !!note.isBookmarked,
-      revisionStatus: prog?.revisionStatus || note.revisionStatus || 'all'
-    };
-  }, [publicNotes, selectedNoteId, userProgress]);
+    if (!notes.length || !selectedNoteId) return null;
+    return notes.find((n) => n.id === selectedNoteId) || null;
+  }, [notes, selectedNoteId]);
 
-  // Compute all available tags
   const allTags = useMemo(() => {
     const tagSet = new Set();
-    publicNotes.forEach((n) => {
+    notes.forEach((n) => {
       if (Array.isArray(n.tags)) {
         n.tags.forEach((t) => tagSet.add(t));
       }
     });
     return Array.from(tagSet);
-  }, [publicNotes]);
+  }, [notes]);
 
-  // Filtered notes with personalized user progress
   const filteredNotes = useMemo(() => {
-    return publicNotes
-      .map((note) => {
-        const prog = userProgress[note.id];
-        return {
-          ...note,
-          isBookmarked: prog?.isBookmarked !== undefined ? prog.isBookmarked : !!note.isBookmarked,
-          revisionStatus: prog?.revisionStatus || note.revisionStatus || 'all'
-        };
-      })
-      .filter((note) => {
-        // Folder filter
-        if (selectedFolderId && note.folderId !== selectedFolderId) {
+    return notes.filter((note) => {
+      if (selectedFolderId && note.folderId !== selectedFolderId) {
+        return false;
+      }
+      if (selectedCategory !== 'All' && note.category !== selectedCategory) {
+        return false;
+      }
+      if (selectedTag && (!note.tags || !note.tags.includes(selectedTag))) {
+        return false;
+      }
+      if (statusFilter === 'bookmarked' && !note.isBookmarked) {
+        return false;
+      }
+      if (statusFilter === 'mastered' && note.revisionStatus !== 'mastered') {
+        return false;
+      }
+      if (statusFilter === 'need_revision' && note.revisionStatus !== 'need_revision') {
+        return false;
+      }
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const matchesTitle = (note.title || '').toLowerCase().includes(q);
+        const matchesContent = (note.content || '').toLowerCase().includes(q);
+        const matchesCategory = (note.category || '').toLowerCase().includes(q);
+        const matchesTag = note.tags && note.tags.some((t) => t.toLowerCase().includes(q));
+        if (!matchesTitle && !matchesContent && !matchesCategory && !matchesTag) {
           return false;
         }
-
-        // Category filter
-        if (selectedCategory !== 'All' && note.category !== selectedCategory) {
-          return false;
-        }
-
-        // Tag filter
-        if (selectedTag && (!note.tags || !note.tags.includes(selectedTag))) {
-          return false;
-        }
-
-        // Status filter
-        if (statusFilter === 'bookmarked' && !note.isBookmarked) {
-          return false;
-        }
-        if (statusFilter === 'mastered' && note.revisionStatus !== 'mastered') {
-          return false;
-        }
-        if (statusFilter === 'need_revision' && note.revisionStatus !== 'need_revision') {
-          return false;
-        }
-
-        // Search query
-        if (searchQuery.trim()) {
-          const q = searchQuery.toLowerCase();
-          const matchesTitle = (note.title || '').toLowerCase().includes(q);
-          const matchesContent = (note.content || '').toLowerCase().includes(q);
-          const matchesCategory = (note.category || '').toLowerCase().includes(q);
-          const matchesTag = note.tags && note.tags.some((t) => t.toLowerCase().includes(q));
-          if (!matchesTitle && !matchesContent && !matchesCategory && !matchesTag) {
-            return false;
-          }
-        }
-
-        return true;
-      });
-  }, [publicNotes, userProgress, selectedFolderId, selectedCategory, selectedTag, statusFilter, searchQuery]);
+      }
+      return true;
+    });
+  }, [notes, selectedFolderId, selectedCategory, selectedTag, statusFilter, searchQuery]);
 
   // Manual 1-click cloud sync
   const syncCloudData = async () => {
     setCloudSyncStatus('syncing');
     try {
-      // Fetch latest cloud data
       const [cloudNotes, cloudFolders, cloudCategories] = await Promise.all([
         FirebaseService.fetchNotes(),
         FirebaseService.fetchFolders(),
         FirebaseService.fetchCategories()
       ]);
 
-      // If cloud is empty but local has notes, upload local to cloud!
-      if (cloudNotes.length === 0 && notes.length > 0) {
-        for (const n of notes) {
+      if (cloudNotes.length === 0 && rawNotes.length > 0) {
+        for (const n of rawNotes) {
           await FirebaseService.saveNote(n);
         }
       } else if (cloudNotes.length > 0) {
-        setNotes(cloudNotes);
+        setRawNotes(cloudNotes);
         await StorageService.saveAllNotes(cloudNotes);
       }
 
@@ -397,6 +494,15 @@ export function NotesProvider({ children }) {
       } else if (cloudFolders.length > 0) {
         setRawFolders(cloudFolders);
         await StorageService.saveAllFolders(cloudFolders);
+      }
+
+      if (cloudCategories.length === 0 && categories.length > 0) {
+        for (const c of categories) {
+          await FirebaseService.saveCategory(c);
+        }
+      } else if (cloudCategories.length > 0) {
+        setCategories(cloudCategories);
+        await StorageService.saveAllCategories(cloudCategories);
       }
 
       setCloudSyncStatus('synced');
@@ -413,12 +519,10 @@ export function NotesProvider({ children }) {
     setRawFolders(updated);
     setIsFolderModalOpen(false);
 
-    // If subfolder created, expand only its parent folder so user sees it. Root folders remain closed!
     if (folderData.parentId) {
       setExpandedFolderIds((prev) => new Set([...prev, folderData.parentId]));
     }
 
-    // Sync newly created folder to Firebase Cloud
     const createdFolder = updated[updated.length - 1];
     if (createdFolder) {
       FirebaseService.saveFolder(createdFolder);
@@ -428,20 +532,30 @@ export function NotesProvider({ children }) {
   };
 
   const deleteFolder = async (folderId) => {
-    const { updatedFolders, updatedNotes } = await StorageService.deleteFolder(folderId);
-    setRawFolders(updatedFolders);
-    setNotes(updatedNotes);
-    if (selectedFolderId === folderId) setSelectedFolderId(null);
+    const {
+      updatedFolders,
+      updatedNotes,
+      deletedFolderIds = [folderId],
+      affectedNotes = []
+    } = await StorageService.deleteFolder(folderId);
 
-    // Remove deleted folder from expanded UI state
+    setRawFolders(updatedFolders);
+    setRawNotes(updatedNotes);
+    if (deletedFolderIds.includes(selectedFolderId)) {
+      setSelectedFolderId(null);
+    }
+
     setExpandedFolderIds((prev) => {
       const next = new Set(prev);
-      next.delete(folderId);
+      deletedFolderIds.forEach((fid) => next.delete(fid));
       return next;
     });
 
-    // Delete in Firebase Cloud
-    FirebaseService.deleteFolder(folderId);
+    // Delete folder AND all nested subfolders in Firestore + update affected notes
+    await Promise.all([
+      ...deletedFolderIds.map((fid) => FirebaseService.deleteFolder(fid)),
+      ...affectedNotes.map((n) => FirebaseService.saveNote(n))
+    ]);
   };
 
   const updateFolder = async (folderId, data) => {
@@ -473,12 +587,13 @@ export function NotesProvider({ children }) {
     setExpandedFolderIds(new Set());
   };
 
-  // Helper: Get Breadcrumb path for a folderId
   const getFolderPath = (folderId) => {
     if (!folderId) return [];
     const path = [];
     let curr = folders.find((f) => f.id === folderId);
-    while (curr) {
+    const seen = new Set();
+    while (curr && !seen.has(curr.id)) {
+      seen.add(curr.id);
       path.unshift(curr);
       curr = curr.parentId ? folders.find((f) => f.id === curr.parentId) : null;
     }
@@ -507,11 +622,11 @@ export function NotesProvider({ children }) {
       setSelectedCategory('All');
     }
 
-    const updatedNotes = notes.map((n) =>
+    const updatedNotes = rawNotes.map((n) =>
       n.category === targetCat.name ? { ...n, category: 'General' } : n
     );
     await StorageService.saveAllNotes(updatedNotes);
-    setNotes(updatedNotes);
+    setRawNotes(updatedNotes);
 
     FirebaseService.deleteCategory(catId);
   };
@@ -527,14 +642,18 @@ export function NotesProvider({ children }) {
 
   // --- NOTES HANDLERS ---
   const saveNote = async (noteData) => {
-    const updatedNotes = await StorageService.saveNote(noteData);
-    setNotes(updatedNotes);
-    setSelectedNoteId(noteData.id || updatedNotes[0].id);
+    const cleanData = {
+      ...noteData,
+      status: noteData.status || 'approved'
+    };
+    const updatedNotes = await StorageService.saveNote(cleanData);
+    setRawNotes(updatedNotes);
+    const savedId = cleanData.id || updatedNotes[0]?.id;
+    setSelectedNoteId(savedId);
     setEditingNote(null);
     setIsEditorOpen(false);
 
-    // Sync to Firebase Cloud
-    const savedTarget = updatedNotes.find((n) => n.id === (noteData.id || updatedNotes[0].id));
+    const savedTarget = updatedNotes.find((n) => n.id === savedId);
     if (savedTarget) {
       FirebaseService.saveNote(savedTarget);
     }
@@ -542,20 +661,16 @@ export function NotesProvider({ children }) {
 
   const deleteNote = async (noteId) => {
     const updatedNotes = await StorageService.deleteNote(noteId);
-    setNotes(updatedNotes);
+    setRawNotes(updatedNotes);
     if (selectedNoteId === noteId) {
-      setSelectedNoteId(updatedNotes[0]?.id || null);
+      setSelectedNoteId(null);
     }
-
-    // Delete in Firebase Cloud
     FirebaseService.deleteNote(noteId);
   };
 
   const toggleBookmark = async (noteId) => {
     const currentProg = userProgress[noteId];
-    const currentBookmarked = currentProg?.isBookmarked !== undefined
-      ? currentProg.isBookmarked
-      : !!notes.find((n) => n.id === noteId)?.isBookmarked;
+    const currentBookmarked = currentProg?.isBookmarked !== undefined ? Boolean(currentProg.isBookmarked) : false;
     const nextBookmarked = !currentBookmarked;
 
     setUserProgress((prev) => {
@@ -569,15 +684,15 @@ export function NotesProvider({ children }) {
       };
       try {
         localStorage.setItem(
-          user?.uid ? `nexus_user_progress_${user.uid}` : 'nexus_guest_progress',
+          userUid ? `nexus_user_progress_${userUid}` : 'nexus_guest_progress',
           JSON.stringify(updated)
         );
       } catch {}
       return updated;
     });
 
-    if (user?.uid) {
-      await FirebaseService.saveUserNoteProgress(user.uid, noteId, {
+    if (userUid) {
+      await FirebaseService.saveUserNoteProgress(userUid, noteId, {
         isBookmarked: nextBookmarked
       });
     }
@@ -606,126 +721,158 @@ export function NotesProvider({ children }) {
       };
       try {
         localStorage.setItem(
-          user?.uid ? `nexus_user_progress_${user.uid}` : 'nexus_guest_progress',
+          userUid ? `nexus_user_progress_${userUid}` : 'nexus_guest_progress',
           JSON.stringify(updated)
         );
       } catch {}
       return updated;
     });
 
-    if (user?.uid) {
-      await FirebaseService.saveUserNoteProgress(user.uid, noteId, {
+    if (userUid) {
+      await FirebaseService.saveUserNoteProgress(userUid, noteId, {
         revisionStatus: status,
         lastStudiedAt: new Date().toISOString()
       });
     }
   };
 
-  // Import single/multiple Markdown files
   const importMarkdownFiles = async (files, targetFolderId = null, defaultCategory = 'General') => {
+    const folderObj = folders.find((f) => f.id === targetFolderId);
+    const derivedCat = folderObj ? folderObj.name : defaultCategory;
     const newNotes = [];
     for (const file of files) {
       const text = await file.text();
-      const parsed = StorageService.parseMarkdownFile(file.name, text, targetFolderId, defaultCategory);
+      const parsed = StorageService.parseMarkdownFile(file.name, text, targetFolderId, derivedCat);
+      parsed.status = 'approved';
       newNotes.push(parsed);
-      // Sync each imported file to Firebase Cloud
       FirebaseService.saveNote(parsed);
     }
 
-    const combined = [...newNotes, ...notes];
+    const combined = [...newNotes, ...rawNotes];
     await StorageService.saveAllNotes(combined);
-    setNotes(combined);
+    setRawNotes(combined);
     if (newNotes.length > 0) {
       setSelectedNoteId(newNotes[0].id);
     }
     return newNotes.length;
   };
 
-  // Import JSON backup
   const importJSONBackup = async (file) => {
     const text = await file.text();
     const data = JSON.parse(text);
     if (data.notes && Array.isArray(data.notes)) {
-      await StorageService.saveAllNotes(data.notes);
-      setNotes(data.notes);
+      const preparedNotes = data.notes.map((n) => ({ ...n, status: n.status || 'approved' }));
+      await StorageService.saveAllNotes(preparedNotes);
+      setRawNotes(preparedNotes);
+
       if (data.folders && Array.isArray(data.folders)) {
         await StorageService.saveAllFolders(data.folders);
         setRawFolders(data.folders);
+        for (const f of data.folders) {
+          FirebaseService.saveFolder(f);
+        }
       }
       if (data.categories && Array.isArray(data.categories)) {
         await StorageService.saveAllCategories(data.categories);
         setCategories(data.categories);
+        for (const c of data.categories) {
+          FirebaseService.saveCategory(c);
+        }
       }
-      if (data.notes.length > 0) setSelectedNoteId(data.notes[0].id);
+      if (preparedNotes.length > 0) setSelectedNoteId(preparedNotes[0].id);
 
-      // Push backup notes to cloud
-      for (const n of data.notes) {
+      for (const n of preparedNotes) {
         FirebaseService.saveNote(n);
       }
-      return data.notes.length;
+      return preparedNotes.length;
     } else if (Array.isArray(data)) {
-      await StorageService.saveAllNotes(data);
-      setNotes(data);
-      if (data.length > 0) setSelectedNoteId(data[0].id);
-      for (const n of data) {
+      const preparedNotes = data.map((n) => ({ ...n, status: n.status || 'approved' }));
+      await StorageService.saveAllNotes(preparedNotes);
+      setRawNotes(preparedNotes);
+      if (preparedNotes.length > 0) setSelectedNoteId(preparedNotes[0].id);
+      for (const n of preparedNotes) {
         FirebaseService.saveNote(n);
       }
-      return data.length;
+      return preparedNotes.length;
     }
     throw new Error('Invalid JSON format');
   };
 
-  // Clear all notes and folders for clean slate
   const clearAllNotes = async () => {
-    // Delete in cloud
-    for (const n of notes) {
-      FirebaseService.deleteNote(n.id);
+    for (const n of rawNotes) {
+      await FirebaseService.deleteNote(n.id);
     }
     for (const f of rawFolders) {
-      FirebaseService.deleteFolder(f.id);
+      await FirebaseService.deleteFolder(f.id);
     }
     await StorageService.clearAllNotesAndFolders();
-    setNotes([]);
+    setRawNotes([]);
     setRawFolders([]);
     setExpandedFolderIds(new Set());
     setSelectedNoteId(null);
   };
 
-  // Export full JSON
-  const exportAllJSON = () => {
-    StorageService.exportAsJSON(notes, categories, folders);
+  const clearLocalBrowserCache = async () => {
+    await StorageService.clearAllNotesAndFolders();
+    await StorageService.clearAllQuizzes();
+    localStorage.removeItem('nexus_guest_quizzes');
+    localStorage.removeItem('nexus_guest_progress');
+    localStorage.removeItem('nexus_guest_checklists');
+    await syncCloudData();
   };
 
-  // --- QUIZ & EXAM ARENA HANDLERS (USER-SCOPED) ---
+  const exportAllJSON = () => {
+    const approvedNotes = rawNotes.filter((n) => n.status !== 'pending_approval');
+    StorageService.exportAsJSON(approvedNotes, categories, rawFolders);
+  };
+
+  // --- QUIZ & EXAM ARENA HANDLERS (STRICTLY USER-SCOPED) ---
   const saveQuizAttempt = async (quizData) => {
-    const updated = await StorageService.saveQuiz(quizData);
+    const record = {
+      ...quizData,
+      timestamp: quizData.timestamp || Date.now()
+    };
+    const key = getQuizCacheKey(userUid);
+    const updated = [record, ...quizzes.filter((q) => q.id !== record.id)];
     setQuizzes(updated);
-    if (user?.uid) {
-      FirebaseService.saveUserQuiz(user.uid, quizData);
+    try {
+      localStorage.setItem(key, JSON.stringify(updated));
+    } catch {}
+
+    if (userUid) {
+      await FirebaseService.saveUserQuiz(userUid, record);
     } else {
-      FirebaseService.saveUserQuiz('anonymous', quizData);
+      await StorageService.saveAllQuizzes(updated);
     }
     return updated;
   };
 
   const deleteQuizAttempt = async (quizId) => {
-    const updated = await StorageService.deleteQuiz(quizId);
+    const key = getQuizCacheKey(userUid);
+    const updated = quizzes.filter((q) => q.id !== quizId);
     setQuizzes(updated);
-    if (user?.uid) {
-      FirebaseService.deleteUserQuiz(user.uid, quizId);
+    try {
+      localStorage.setItem(key, JSON.stringify(updated));
+    } catch {}
+
+    if (userUid) {
+      await FirebaseService.deleteUserQuiz(userUid, quizId);
     } else {
-      FirebaseService.deleteUserQuiz('anonymous', quizId);
+      await StorageService.saveAllQuizzes(updated);
     }
     return updated;
   };
 
   const clearAllQuizAttempts = async () => {
-    if (user?.uid) {
+    const key = getQuizCacheKey(userUid);
+    if (userUid) {
       for (const q of quizzes) {
-        FirebaseService.deleteUserQuiz(user.uid, q.id);
+        await FirebaseService.deleteUserQuiz(userUid, q.id);
       }
+    } else {
+      await StorageService.clearAllQuizzes();
     }
-    await StorageService.clearAllQuizzes();
+    localStorage.removeItem(key);
     setQuizzes([]);
   };
 
@@ -760,11 +907,9 @@ export function NotesProvider({ children }) {
         allTags,
         sidebarViewMode,
         setSidebarViewMode,
-        // Cloud Sync
         syncCloudData,
         isCloudSyncOpen,
         setIsCloudSyncOpen,
-        // Quiz & Exam Arena
         isQuizModalOpen,
         setIsQuizModalOpen,
         quizSelectedNoteIds,
@@ -773,7 +918,6 @@ export function NotesProvider({ children }) {
         deleteQuizAttempt,
         clearAllQuizAttempts,
         openQuizForNote,
-        // Folder handlers
         createFolder,
         deleteFolder,
         updateFolder,
@@ -785,11 +929,9 @@ export function NotesProvider({ children }) {
         setIsFolderModalOpen,
         folderModalParentId,
         setFolderModalParentId,
-        // Category handlers
         addCategory,
         deleteCategory,
         updateCategory,
-        // Notes handlers
         saveNote,
         deleteNote,
         toggleBookmark,
@@ -798,12 +940,11 @@ export function NotesProvider({ children }) {
         importJSONBackup,
         exportAllJSON,
         clearAllNotes,
-        // Scratchpad
+        clearLocalBrowserCache,
         scratchpadText,
         updateScratchpad,
         isScratchpadOpen,
         setIsScratchpadOpen,
-        // Modals & Tools
         isSearchOpen,
         setIsSearchOpen,
         isEditorOpen,
@@ -824,12 +965,18 @@ export function NotesProvider({ children }) {
         setIsAICopilotOpen,
         isPomodoroOpen,
         setIsPomodoroOpen,
+        pomodoroMode,
+        pomodoroTimeLeft,
+        pomodoroIsRunning,
+        pomodoroSessions,
+        setPomodoroTimerMode,
+        togglePomodoro,
+        resetPomodoro,
         editingNote,
         setEditingNote,
         noteChecklists,
         toggleChecklistItem,
         lastViewedNoteId,
-        // User-scoped progress & Community Notes
         userProgress,
         isContributeModalOpen,
         setIsContributeModalOpen

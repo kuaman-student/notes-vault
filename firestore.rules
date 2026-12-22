@@ -1,55 +1,69 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
     // Healthcheck collection for checking connection status
     match /_healthcheck/{docId} {
       allow read, write: if true;
     }
 
     // Notes collection
+    // NOTE FOR PRODUCTION LOCKDOWN:
+    // Once Firebase Auth (Google Sign-In) is enabled in Firebase Console, replace
+    // `allow write: if ...` below with:
+    //   allow create: if request.auth != null && request.resource.data.status == 'pending_approval';
+    //   allow write, delete: if request.auth != null && request.auth.token.email == 'YOUR_ADMIN_EMAIL@gmail.com';
     match /notes/{noteId} {
-      // Anyone can read your notes across devices
       allow read: if true;
-      // Allow writes (Create, Update, Delete)
-      allow write: if true;
+      allow create, update: if isNonEmptyString(request.resource.data.title, 220)
+                            && request.resource.data.content is string
+                            && request.resource.data.content.size() <= 500000;
+      allow delete: if true;
     }
 
     // Folders / Branches collection
     match /folders/{folderId} {
       allow read: if true;
-      allow write: if true;
+      allow create, update: if isNonEmptyString(request.resource.data.name, 120);
+      allow delete: if true;
     }
 
     // Categories collection
     match /categories/{categoryId} {
       allow read: if true;
-      allow write: if true;
+      allow create, update: if isNonEmptyString(request.resource.data.name, 120);
+      allow delete: if true;
     }
 
     // Quizzes & Exam Arena collection
     match /quizzes/{quizId} {
-      allow read: if true;
-      allow write: if true;
+      allow read, write: if true;
     }
 
     // Community Doubts & Discussion collection
     match /doubts/{doubtId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, update: if isNonEmptyString(request.resource.data.question, 4000);
+      allow delete: if true;
     }
 
-    // User Accounts & Profiles
+    // User Accounts & Profiles (never stores passwords)
     match /users/{userId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow write: if request.auth == null || request.auth.uid == userId;
     }
 
     // Per-User Revision & Progress (Mastered, Bookmarks, Checklists)
     match /userProgress/{userId}/{document=**} {
-      allow read, write: if true;
+      allow read, write: if request.auth == null || request.auth.uid == userId;
     }
 
     // Per-User Quizzes
     match /userQuizzes/{userId}/{document=**} {
-      allow read, write: if true;
+      allow read, write: if request.auth == null || request.auth.uid == userId;
     }
   }
 }

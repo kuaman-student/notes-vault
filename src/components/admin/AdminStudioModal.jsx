@@ -12,36 +12,41 @@ import {
   Download,
   KeyRound,
   Cloud,
-  Check,
-  Copy,
   Lock,
   FileText,
-  AlertCircle,
   ShieldCheck,
   RefreshCw,
   CheckCircle2,
   Trash2,
   Eye,
-  User,
-  Inbox,
-  BarChart3,
   MessageSquare,
   FolderTree,
   Activity,
   ShieldAlert,
   ExternalLink,
   HelpCircle,
-  Clock,
   Sparkles,
   Layers,
-  CheckCheck
+  CheckCheck,
+  BookOpen,
+  Send
 } from 'lucide-react';
+
+function formatSafeDate(ts) {
+  if (!ts) return 'Recent';
+  try {
+    return new Date(ts).toLocaleDateString();
+  } catch {
+    return 'Recent';
+  }
+}
 
 export default function AdminStudioModal({ isOpen, onClose }) {
   const {
     lockVault,
     updatePasscode,
     securityAuditLogs,
+    clearSecurityLogs,
     failedAttempts,
     maxAttempts,
     isLockedOut,
@@ -72,11 +77,13 @@ export default function AdminStudioModal({ isOpen, onClose }) {
   // Doubts state
   const [allDoubts, setAllDoubts] = useState([]);
   const [resolvingDoubtId, setResolvingDoubtId] = useState(null);
+  const [replyInputs, setReplyInputs] = useState({});
+  const [replyingDoubtId, setReplyingDoubtId] = useState(null);
   const [doubtsFilter, setDoubtsFilter] = useState('unresolved'); // 'all' | 'unresolved' | 'resolved'
 
   // GitHub URL Importer State
   const [githubUrl, setGithubUrl] = useState('');
-  const [importCategory, setImportCategory] = useState('General');
+  const [importFolderId, setImportFolderId] = useState('');
   const [isFetchingUrl, setIsFetchingUrl] = useState(false);
   const [importMsg, setImportMsg] = useState(null);
 
@@ -175,6 +182,31 @@ export default function AdminStudioModal({ isOpen, onClose }) {
     }
   };
 
+  const handleAdminReplyDoubt = async (doubtId) => {
+    const text = (replyInputs[doubtId] || '').trim();
+    if (!text) return;
+    setReplyingDoubtId(doubtId);
+    try {
+      await FirebaseService.addReplyToDoubt(doubtId, {
+        text,
+        authorUid: 'admin',
+        authorName: 'Vault Admin',
+        authorAvatar: null,
+        isAdmin: true
+      });
+      setReplyInputs((prev) => ({ ...prev, [doubtId]: '' }));
+    } catch (err) {
+      console.error('Reply error:', err);
+    } finally {
+      setReplyingDoubtId(null);
+    }
+  };
+
+  const handleDeleteDoubt = async (doubtId) => {
+    if (!window.confirm('Delete this doubt thread permanently?')) return;
+    await FirebaseService.deleteDoubt(doubtId);
+  };
+
   // Import from GitHub Raw URL
   const handleImportGithubUrl = async (e) => {
     e.preventDefault();
@@ -203,17 +235,23 @@ export default function AdminStudioModal({ isOpen, onClose }) {
       const filename = cleanUrl.split('/').pop().replace(/\.md$/, '').replace(/[-_]/g, ' ');
       const h1Match = markdownContent.match(/^#\s+(.+)$/m);
       const title = h1Match ? h1Match[1].trim() : filename || 'Imported Note';
+      const targetFolder = folders.find((f) => f.id === importFolderId);
+      const nowIso = new Date().toISOString();
 
       const newNote = {
         id: `note-${Date.now()}`,
         title,
         content: markdownContent,
-        category: importCategory || 'General',
+        folderId: importFolderId || null,
+        category: targetFolder ? targetFolder.name : 'General',
         tags: ['GitHub-Import'],
         revisionStatus: 'need_revision',
         isBookmarked: false,
-        lastUpdated: new Date().toISOString().slice(0, 10),
-        readTime: `${Math.max(1, Math.ceil(markdownContent.split(/\s+/).length / 200))} min read`
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        timestamp: Date.now(),
+        lastUpdated: nowIso.slice(0, 10),
+        readTime: `${Math.max(1, Math.ceil(markdownContent.split(/\s+/).filter(Boolean).length / 200))} min read`
       };
 
       await saveNote(newNote);
@@ -539,10 +577,10 @@ export default function AdminStudioModal({ isOpen, onClose }) {
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-bold text-teal-300 text-[11px] truncate">
-                              {doubt.userName || 'Student'} on "{doubt.noteTitle || 'Note'}"
+                              {doubt.authorName || doubt.userName || 'Student'} on "{doubt.noteTitle || 'Note'}"
                             </span>
                             <span className="text-[10px] text-slate-500 shrink-0">
-                              {new Date(doubt.timestamp || Date.now()).toLocaleDateString()}
+                              {formatSafeDate(doubt.timestamp)}
                             </span>
                           </div>
                           <p className="text-slate-300 text-xs line-clamp-2 leading-relaxed">
@@ -773,7 +811,7 @@ export default function AdminStudioModal({ isOpen, onClose }) {
                             {note.category || 'General'}
                           </span>
                           <span className="text-[11px] text-slate-400">
-                            By {note.authorName || 'Student'} • {new Date(note.submittedAt || note.createdAt || Date.now()).toLocaleDateString()}
+                            By {note.authorName || 'Student'} • {formatSafeDate(note.submittedAt || note.createdAt)}
                           </span>
                         </div>
                         <h5 className="font-bold text-white text-sm mt-1.5">{note.title}</h5>
@@ -886,10 +924,10 @@ export default function AdminStudioModal({ isOpen, onClose }) {
                             {doubt.isResolved ? 'Resolved' : 'Pending'}
                           </span>
                           <span className="font-bold text-white text-xs">
-                            {doubt.userName || 'Student'}
+                            {doubt.authorName || doubt.userName || 'Student'}
                           </span>
                           <span className="text-[10px] text-slate-500">
-                            • {new Date(doubt.timestamp || Date.now()).toLocaleDateString()}
+                            • {formatSafeDate(doubt.timestamp)}
                           </span>
                         </div>
                         <h5 className="font-bold text-teal-300 text-xs mt-1">
@@ -932,10 +970,46 @@ export default function AdminStudioModal({ isOpen, onClose }) {
                     </p>
 
                     {doubt.replies && doubt.replies.length > 0 && (
-                      <div className="text-[11px] text-slate-400 pl-2 border-l-2 border-teal-500/40">
-                        💬 {doubt.replies.length} replies on this discussion
+                      <div className="space-y-1.5 pl-2.5 border-l-2 border-teal-500/40">
+                        {doubt.replies.map((r) => (
+                          <div key={r.id} className="text-[11px] text-slate-300">
+                            <span className="font-bold text-teal-300">{r.authorName || 'Admin'}:</span> {r.text}
+                          </div>
+                        ))}
                       </div>
                     )}
+
+                    {/* Quick Inline Admin Reply & Delete Controls */}
+                    <div className="flex items-center gap-2 pt-1">
+                      <input
+                        type="text"
+                        value={replyInputs[doubt.id] || ''}
+                        onChange={(e) => setReplyInputs((prev) => ({ ...prev, [doubt.id]: e.target.value }))}
+                        placeholder="Reply directly as Vault Admin..."
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAdminReplyDoubt(doubt.id);
+                          }
+                        }}
+                        className="flex-1 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-white placeholder-slate-500 text-xs focus:outline-none focus:border-teal-500"
+                      />
+                      <button
+                        onClick={() => handleAdminReplyDoubt(doubt.id)}
+                        disabled={replyingDoubtId === doubt.id || !(replyInputs[doubt.id] || '').trim()}
+                        className="px-3 py-1.5 rounded-xl bg-teal-500 hover:bg-teal-600 text-white font-bold text-xs flex items-center space-x-1 transition disabled:opacity-40 shrink-0"
+                      >
+                        <Send className="w-3 h-3" />
+                        <span>Reply</span>
+                      </button>
+                      <button
+                        onClick={() => handleDeleteDoubt(doubt.id)}
+                        className="p-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 transition shrink-0"
+                        title="Delete Doubt"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -970,16 +1044,16 @@ export default function AdminStudioModal({ isOpen, onClose }) {
             </div>
 
             <div>
-              <label className="block text-slate-300 mb-1.5 font-bold">Assign Category:</label>
+              <label className="block text-slate-300 mb-1.5 font-bold">Target Folder / Branch:</label>
               <select
-                value={importCategory}
-                onChange={(e) => setImportCategory(e.target.value)}
+                value={importFolderId}
+                onChange={(e) => setImportFolderId(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white focus:outline-none focus:border-teal-500 text-xs"
               >
-                <option value="General">General</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.name}>
-                    {c.name}
+                <option value="">📁 Root / Unfiled</option>
+                {folders.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.parentId ? '↳ 📂 ' : '📁 '} {f.name}
                   </option>
                 ))}
               </select>
@@ -1111,7 +1185,18 @@ export default function AdminStudioModal({ isOpen, onClose }) {
                   <Activity className="w-4 h-4 text-teal-400" />
                   <span>Cyber Defense Security Audit Trail</span>
                 </h4>
-                <span className="text-[11px] text-slate-400">{securityAuditLogs.length} events logged</span>
+                <div className="flex items-center space-x-3">
+                  <span className="text-[11px] text-slate-400">{securityAuditLogs.length} events logged</span>
+                  {securityAuditLogs.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={clearSecurityLogs}
+                      className="text-[10px] text-rose-400 hover:underline"
+                    >
+                      Clear Logs
+                    </button>
+                  )}
+                </div>
               </div>
 
               {securityAuditLogs.length === 0 ? (

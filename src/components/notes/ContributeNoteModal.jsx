@@ -7,16 +7,12 @@ import confetti from 'canvas-confetti';
 import {
   Share2,
   X,
-  FileText,
-  Tag,
-  Folder,
   Send,
   Eye,
   Edit,
   Sparkles,
   CheckCircle,
-  AlertCircle,
-  Lock
+  AlertCircle
 } from 'lucide-react';
 
 export default function ContributeNoteModal({ isOpen, onClose }) {
@@ -151,6 +147,7 @@ export default function ContributeNoteModal({ isOpen, onClose }) {
                 <label className="block text-xs font-semibold text-slate-300 mb-1.5">Note Title *</label>
                 <input
                   type="text"
+                  maxLength={180}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="e.g. Master OpenCV Image Transformations & Kernel Math"
@@ -245,11 +242,11 @@ export default function ContributeNoteModal({ isOpen, onClose }) {
             </div>
 
             {/* Footer */}
-            <div className="px-6 py-4 border-t border-slate-800 bg-slate-950/80 flex items-center justify-between shrink-0">
+            <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-slate-800 bg-slate-950/80 flex flex-wrap items-center justify-between gap-2 shrink-0">
               <span className="text-xs text-slate-400">
                 Author: {user?.displayName || user?.email?.split('@')[0] || 'Guest'}
               </span>
-              <div className="flex items-center space-x-3">
+              <div className="flex items-center space-x-2 sm:space-x-3 ml-auto">
                 <button
                   type="button"
                   onClick={onClose}

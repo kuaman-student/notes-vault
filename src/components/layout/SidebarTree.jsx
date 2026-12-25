@@ -71,37 +71,35 @@ function TreeNode({
           )}
         </div>
 
-        {/* Admin Quick Actions (Stealth-hidden when locked; visible on mobile/hover when unlocked) */}
-        {isAdminUnlocked && (
-          <div
-            className="flex items-center space-x-1 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity shrink-0 ml-1"
-            onClick={(e) => e.stopPropagation()}
+        {/* Folder Quick Actions (Visible on mobile & desktop hover; passcode requested if locked) */}
+        <div
+          className="flex items-center space-x-1 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity shrink-0 ml-1"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            onClick={() => onCreateNoteInFolder(folder.id, folder.name)}
+            className="p-1 rounded hover:bg-teal-500/20 text-slate-400 hover:text-teal-400 transition"
+            title={isAdminUnlocked ? `New Note in "${folder.name}"` : `New Note in "${folder.name}" (Admin Unlock Required)`}
           >
-            <button
-              onClick={() => onCreateNoteInFolder(folder.id, folder.name)}
-              className="p-1 rounded hover:bg-teal-500/20 text-slate-400 hover:text-teal-400 transition"
-              title={`New Note in "${folder.name}"`}
-            >
-              <Plus className="w-3 h-3" />
-            </button>
+            <Plus className="w-3 h-3" />
+          </button>
 
-            <button
-              onClick={() => onCreateSubfolder(folder.id)}
-              className="p-1 rounded hover:bg-teal-500/20 text-slate-400 hover:text-teal-400 transition"
-              title={`New Subfolder inside "${folder.name}"`}
-            >
-              <FolderPlus className="w-3 h-3" />
-            </button>
+          <button
+            onClick={() => onCreateSubfolder(folder.id)}
+            className="p-1 rounded hover:bg-teal-500/20 text-slate-400 hover:text-teal-400 transition"
+            title={isAdminUnlocked ? `New Subfolder inside "${folder.name}"` : `New Subfolder inside "${folder.name}" (Admin Unlock Required)`}
+          >
+            <FolderPlus className="w-3 h-3" />
+          </button>
 
-            <button
-              onClick={() => onDeleteFolder(folder.id, folder.name)}
-              className="p-1 rounded hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition"
-              title="Delete Folder"
-            >
-              <Trash2 className="w-3 h-3" />
-            </button>
-          </div>
-        )}
+          <button
+            onClick={() => onDeleteFolder(folder.id, folder.name)}
+            className="p-1 rounded hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition"
+            title={isAdminUnlocked ? 'Delete Folder' : 'Delete Folder (Admin Unlock Required)'}
+          >
+            <Trash2 className="w-3 h-3" />
+          </button>
+        </div>
       </div>
 
       {/* Children: Subfolders & Notes */}
@@ -193,7 +191,7 @@ export default function SidebarTree({ onCloseMobile }) {
     deleteFolder
   } = useNotes();
 
-  const { isUnlocked } = useSecurity();
+  const { isUnlocked, requireAuth } = useSecurity();
 
   const rootFolders = folders.filter((f) => !f.parentId);
   const unassignedNotes = notes.filter((n) => !n.folderId);
@@ -206,27 +204,30 @@ export default function SidebarTree({ onCloseMobile }) {
   };
 
   const handleCreateNoteInFolder = (folderId, folderName) => {
-    if (!isUnlocked) return;
-    setEditingNote({
-      folderId,
-      category: folderName,
-      title: '',
-      content: `# New Note in ${folderName}\n\nWrite your notes here in Markdown.\n`
+    requireAuth(() => {
+      setEditingNote({
+        folderId,
+        category: folderName,
+        title: '',
+        content: `# New Note in ${folderName}\n\nWrite your notes here in Markdown.\n`
+      });
+      setIsEditorOpen(true);
     });
-    setIsEditorOpen(true);
   };
 
   const handleCreateSubfolder = (parentFolderId) => {
-    if (!isUnlocked) return;
-    setFolderModalParentId(parentFolderId);
-    setIsFolderModalOpen(true);
+    requireAuth(() => {
+      setFolderModalParentId(parentFolderId);
+      setIsFolderModalOpen(true);
+    });
   };
 
   const handleDeleteFolder = (folderId, folderName) => {
-    if (!isUnlocked) return;
-    if (confirm(`Delete folder "${folderName}" and all its subfolders? Notes will be moved to root.`)) {
-      deleteFolder(folderId);
-    }
+    requireAuth(() => {
+      if (confirm(`Delete folder "${folderName}" and all its subfolders? Notes will be moved to root.`)) {
+        deleteFolder(folderId);
+      }
+    });
   };
 
   if (rootFolders.length === 0 && unassignedNotes.length === 0) {

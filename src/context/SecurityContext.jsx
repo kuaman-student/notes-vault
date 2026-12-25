@@ -276,6 +276,59 @@ export function SecurityProvider({ children }) {
     }
   };
 
+  const resetLockoutState = () => {
+    setFailedAttempts(0);
+    setLockoutUntil(0);
+    setLockoutSecondsLeft(0);
+    localStorage.removeItem(FAILED_ATTEMPTS_KEY);
+    localStorage.removeItem(LOCKOUT_UNTIL_KEY);
+  };
+
+  /** Records a failed passcode verification attempt and applies progressive backoff. */
+  const recordFailedAttempt = (actionLabel = 'Authentication') => {
+    const nextFailCount = failedAttempts + 1;
+    setFailedAttempts(nextFailCount);
+    localStorage.setItem(FAILED_ATTEMPTS_KEY, String(nextFailCount));
+
+    if (nextFailCount >= MAX_ATTEMPTS) {
+      const lockMinutes = nextFailCount > MAX_ATTEMPTS ? 15 : 5;
+      const lockTimestamp = Date.now() + lockMinutes * 60 * 1000;
+      setLockoutUntil(lockTimestamp);
+      setLockoutSecondsLeft(lockMinutes * 60);
+      localStorage.setItem(LOCKOUT_UNTIL_KEY, String(lockTimestamp));
+
+      addSecurityLog(
+        'CRITICAL LOCKOUT TRIGGERED',
+        `${actionLabel} brute-force defense active: ${nextFailCount} failed attempts. Locked for ${lockMinutes} minutes.`,
+        'critical'
+      );
+      return `🚨 Access Blocked: Repeated failed attempts. System locked out for ${lockMinutes} minutes.`;
+    }
+
+    if (nextFailCount >= 3) {
+      const cooldownSeconds = nextFailCount === 4 ? 120 : 30;
+      const cooldownTimestamp = Date.now() + cooldownSeconds * 1000;
+      setLockoutUntil(cooldownTimestamp);
+      setLockoutSecondsLeft(cooldownSeconds);
+      localStorage.setItem(LOCKOUT_UNTIL_KEY, String(cooldownTimestamp));
+
+      addSecurityLog(
+        'Security Penalty Cooldown',
+        `${actionLabel} attempt ${nextFailCount}/${MAX_ATTEMPTS} failed. ${cooldownSeconds}s penalty cooldown imposed.`,
+        'warning'
+      );
+      return `⚠️ Invalid Passcode. Cooldown penalty: wait ${cooldownSeconds}s before next attempt.`;
+    }
+
+    const remaining = MAX_ATTEMPTS - nextFailCount;
+    addSecurityLog(
+      `${actionLabel} Failed`,
+      `Invalid passcode entered. Attempt ${nextFailCount} of ${MAX_ATTEMPTS}.`,
+      'warning'
+    );
+    return `Invalid Master Passcode. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`;
+  };
+
   // Secure unlock with progressive exponential backoff rate limiting
   const unlockVault = async (enteredPasscode) => {
     if (lockoutUntil > Date.now()) {
@@ -296,11 +349,7 @@ export function SecurityProvider({ children }) {
       sessionStorage.setItem(UNLOCKED_SESSION_KEY, 'true');
       setIsSecretModalOpen(false);
       setAuthError('');
-      setFailedAttempts(0);
-      setLockoutUntil(0);
-      setLockoutSecondsLeft(0);
-      localStorage.removeItem(FAILED_ATTEMPTS_KEY);
-      localStorage.removeItem(LOCKOUT_UNTIL_KEY);
+      resetLockoutState();
 
       addSecurityLog('Vault Unlocked', 'Master SHA-256 authorization verified successfully.', 'success');
 
@@ -309,58 +358,27 @@ export function SecurityProvider({ children }) {
         setPendingAction(null);
       }
       return true;
-    } else {
-      const nextFailCount = failedAttempts + 1;
-      setFailedAttempts(nextFailCount);
-      localStorage.setItem(FAILED_ATTEMPTS_KEY, String(nextFailCount));
-
-      // Progressive backoff: 3 -> 30s, 4 -> 2m, 5 -> 5m, 6+ -> 15m
-      if (nextFailCount >= MAX_ATTEMPTS) {
-        const lockMinutes = nextFailCount > MAX_ATTEMPTS ? 15 : 5;
-        const lockDurationMs = lockMinutes * 60 * 1000;
-        const lockTimestamp = Date.now() + lockDurationMs;
-        setLockoutUntil(lockTimestamp);
-        setLockoutSecondsLeft(lockMinutes * 60);
-        localStorage.setItem(LOCKOUT_UNTIL_KEY, String(lockTimestamp));
-
-        addSecurityLog(
-          'CRITICAL LOCKOUT TRIGGERED',
-          `Brute-force defense active: ${nextFailCount} failed attempts. Locked for ${lockMinutes} minutes.`,
-          'critical'
-        );
-        setAuthError(`🚨 Access Blocked: Repeated failed attempts. System locked out for ${lockMinutes} minutes.`);
-      } else if (nextFailCount >= 3) {
-        const cooldownSeconds = nextFailCount === 4 ? 120 : 30;
-        const cooldownTimestamp = Date.now() + cooldownSeconds * 1000;
-        setLockoutUntil(cooldownTimestamp);
-        setLockoutSecondsLeft(cooldownSeconds);
-        localStorage.setItem(LOCKOUT_UNTIL_KEY, String(cooldownTimestamp));
-
-        addSecurityLog(
-          'Security Penalty Cooldown',
-          `Attempt ${nextFailCount}/${MAX_ATTEMPTS} failed. ${cooldownSeconds}s penalty cooldown imposed.`,
-          'warning'
-        );
-        setAuthError(`⚠️ Invalid Passcode. Cooldown penalty: wait ${cooldownSeconds}s before next attempt.`);
-      } else {
-        const remaining = MAX_ATTEMPTS - nextFailCount;
-        addSecurityLog(
-          'Failed Authentication Attempt',
-          `Invalid passcode entered. Attempt ${nextFailCount} of ${MAX_ATTEMPTS}.`,
-          'warning'
-        );
-        setAuthError(`Invalid Master Passcode. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`);
-      }
-
-      return false;
     }
+
+    setAuthError(recordFailedAttempt('Vault Unlock'));
+    return false;
   };
 
   const updatePasscode = async (currentPasscode, newPasscode) => {
+    if (lockoutUntil > Date.now()) {
+      const secs = Math.ceil((lockoutUntil - Date.now()) / 1000);
+      return {
+        success: false,
+        error: `Locked out due to repeated attempts. Wait ${secs}s.`
+      };
+    }
+
     const currentHash = await computeSHA256((currentPasscode || '').trim());
     if (currentHash !== passcodeHash) {
-      addSecurityLog('Passcode Update Rejected', 'Current passcode verification failed.', 'warning');
-      return { success: false, error: 'Current passcode is incorrect.' };
+      return {
+        success: false,
+        error: recordFailedAttempt('Passcode Update')
+      };
     }
     if (!newPasscode || newPasscode.trim().length < 6) {
       return { success: false, error: 'New passcode must be at least 6 characters.' };
@@ -368,6 +386,7 @@ export function SecurityProvider({ children }) {
     const newHash = await computeSHA256(newPasscode.trim());
     setPasscodeHash(newHash);
     localStorage.setItem(HASH_STORAGE_KEY, newHash);
+    resetLockoutState();
     addSecurityLog('Passcode Changed', 'Master cryptographic hash updated successfully.', 'success');
     return { success: true };
   };

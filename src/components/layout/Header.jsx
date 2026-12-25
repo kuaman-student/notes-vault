@@ -46,7 +46,7 @@ export default function Header({ isMobileSidebarOpen, setIsMobileSidebarOpen }) 
     setIsContributeModalOpen
   } = useNotes();
 
-  const { isUnlocked, handleLogoTap } = useSecurity();
+  const { isUnlocked, requireAuth, handleLogoTap } = useSecurity();
   const { theme, setIsThemePickerOpen } = useTheme();
   const { user, isLoggedIn, logout, openAuthModal } = useAuth();
 
@@ -67,10 +67,18 @@ export default function Header({ isMobileSidebarOpen, setIsMobileSidebarOpen }) 
   }, [isMobileToolsOpen]);
 
   const handleCreateNew = () => {
-    if (!isUnlocked) return;
-    setEditingNote(null);
-    setIsEditorOpen(true);
-    setIsMobileToolsOpen(false);
+    requireAuth(() => {
+      setEditingNote(null);
+      setIsEditorOpen(true);
+      setIsMobileToolsOpen(false);
+    });
+  };
+
+  const handleOpenUpload = () => {
+    requireAuth(() => {
+      setIsUploadOpen(true);
+      setIsMobileToolsOpen(false);
+    });
   };
 
   const formatTimer = (secs) => {
@@ -98,7 +106,7 @@ export default function Header({ isMobileSidebarOpen, setIsMobileSidebarOpen }) 
               handleLogoTap();
             }}
             className="flex items-center space-x-2 cursor-pointer select-none group"
-            title="Notes Vault Home"
+            title="Notes Vault (Click to go Home | 5x Tap for Admin Unlock)"
           >
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-teal-500 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-teal-500/20 group-hover:scale-105 transition-transform shrink-0">
               <BookMarked className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -219,27 +227,23 @@ export default function Header({ isMobileSidebarOpen, setIsMobileSidebarOpen }) 
             <Edit3 className="w-4 h-4" />
           </button>
 
-          {/* Admin Only Controls (Strictly Stealth-Hidden When Locked!) */}
-          {isUnlocked && (
-            <>
-              <button
-                onClick={handleCreateNew}
-                className="flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-teal-500 hover:bg-teal-600 text-white shadow-md shadow-teal-500/20 transition shrink-0"
-                title="Create New Note (Admin)"
-              >
-                <Plus className="w-4 h-4" />
-                <span>New Note</span>
-              </button>
+          {/* Action Controls (Visible to all; Admin passcode requested if locked) */}
+          <button
+            onClick={handleCreateNew}
+            className="flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-teal-500 hover:bg-teal-600 text-white shadow-md shadow-teal-500/20 transition shrink-0"
+            title={isUnlocked ? 'Create New Note' : 'Create New Note (Admin Unlock Required)'}
+          >
+            <Plus className="w-4 h-4" />
+            <span>New Note</span>
+          </button>
 
-              <button
-                onClick={() => setIsUploadOpen(true)}
-                className="p-2 rounded-xl text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-800 transition shrink-0"
-                title="Upload Markdown or JSON (Admin)"
-              >
-                <Upload className="w-4 h-4 text-teal-500" />
-              </button>
-            </>
-          )}
+          <button
+            onClick={handleOpenUpload}
+            className="p-2 rounded-xl text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-800 transition shrink-0"
+            title={isUnlocked ? 'Upload Markdown or JSON' : 'Upload Markdown or JSON (Admin Unlock Required)'}
+          >
+            <Upload className="w-4 h-4 text-teal-500" />
+          </button>
 
           {/* Contribute Note (Community Submission for Students) */}
           <button
@@ -433,15 +437,13 @@ export default function Header({ isMobileSidebarOpen, setIsMobileSidebarOpen }) 
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 pt-1">
-                  {isUnlocked && (
-                    <button
-                      onClick={handleCreateNew}
-                      className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-teal-500/50 text-left transition flex items-center space-x-2"
-                    >
-                      <Plus className="w-4 h-4 text-teal-400 shrink-0" />
-                      <span className="text-white text-xs font-semibold truncate">New Note</span>
-                    </button>
-                  )}
+                  <button
+                    onClick={handleCreateNew}
+                    className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-teal-500/50 text-left transition flex items-center space-x-2"
+                  >
+                    <Plus className="w-4 h-4 text-teal-400 shrink-0" />
+                    <span className="text-white text-xs font-semibold truncate">New Note</span>
+                  </button>
 
                   <button
                     onClick={() => {
@@ -498,18 +500,13 @@ export default function Header({ isMobileSidebarOpen, setIsMobileSidebarOpen }) 
                     <span className="text-white text-xs font-semibold truncate">Cloud Sync</span>
                   </button>
 
-                  {isUnlocked && (
-                    <button
-                      onClick={() => {
-                        setIsUploadOpen(true);
-                        setIsMobileToolsOpen(false);
-                      }}
-                      className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-purple-500/50 text-left transition flex items-center space-x-2"
-                    >
-                      <Upload className="w-4 h-4 text-purple-400 shrink-0" />
-                      <span className="text-white text-xs font-semibold truncate">Upload .md</span>
-                    </button>
-                  )}
+                  <button
+                    onClick={handleOpenUpload}
+                    className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 hover:border-purple-500/50 text-left transition flex items-center space-x-2"
+                  >
+                    <Upload className="w-4 h-4 text-purple-400 shrink-0" />
+                    <span className="text-white text-xs font-semibold truncate">Upload .md</span>
+                  </button>
 
                   <button
                     onClick={() => {

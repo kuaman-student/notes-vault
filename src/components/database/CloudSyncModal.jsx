@@ -9,6 +9,7 @@ import {
   RefreshCw,
   X,
   Lock,
+  Unlock,
   KeyRound,
   ShieldCheck,
   Copy,
@@ -68,7 +69,7 @@ service cloud.firestore {
 
 export default function CloudSyncModal({ isOpen, onClose }) {
   const { notes, folders, syncCloudData } = useNotes();
-  const { updatePasscode, isUnlocked, lockVault } = useSecurity();
+  const { updatePasscode, isUnlocked, lockVault, requireAuth } = useSecurity();
 
   const [activeTab, setActiveTab] = useState('cloud'); // 'cloud' | 'rules' | 'security'
   const [syncStatus, setSyncStatus] = useState('checking');
@@ -180,16 +181,14 @@ export default function CloudSyncModal({ isOpen, onClose }) {
           >
             Firestore Rules
           </button>
-          {isUnlocked && (
-            <button
-              onClick={() => setActiveTab('security')}
-              className={`px-3 py-1.5 rounded-xl transition shrink-0 ${
-                activeTab === 'security' ? 'bg-teal-500 text-white font-bold' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Vault Security
-            </button>
-          )}
+          <button
+            onClick={() => setActiveTab('security')}
+            className={`px-3 py-1.5 rounded-xl transition shrink-0 ${
+              activeTab === 'security' ? 'bg-teal-500 text-white font-bold' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            Vault Security
+          </button>
         </div>
 
         {/* Tab 1: Cloud Sync Status */}
@@ -280,13 +279,13 @@ export default function CloudSyncModal({ isOpen, onClose }) {
           </div>
         )}
 
-        {/* Tab 3: Admin Vault Security (Only rendered when Admin is unlocked) */}
-        {activeTab === 'security' && isUnlocked && (
+        {/* Tab 3: Vault Security */}
+        {activeTab === 'security' && (
           <div className="flex-1 overflow-y-auto space-y-4 py-2 text-xs">
             <div className="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-300">
               <div className="flex items-center space-x-2 font-bold mb-1">
                 <ShieldCheck className="w-4 h-4 text-indigo-400" />
-                <span>SHA-256 Passcode Guard Active</span>
+                <span>Public GitHub Protection Active (SHA-256)</span>
               </div>
               <p className="text-[11px] leading-relaxed">
                 Public GitHub visitors browse in Read-Only mode unless the vault is unlocked via your secret passcode.
@@ -341,19 +340,31 @@ export default function CloudSyncModal({ isOpen, onClose }) {
 
             <div className="flex items-center justify-between p-3 rounded-2xl bg-slate-950 border border-slate-800">
               <div>
-                <span className="font-bold text-white block">Vault Session</span>
-                <span className="text-[11px] text-slate-400">Currently Unlocked (Admin Mode)</span>
+                <span className="font-bold text-white block">Vault Lock Status</span>
+                <span className="text-[11px] text-slate-400">
+                  {isUnlocked ? 'Currently Unlocked (Admin Mode)' : 'Currently Locked (Read-Only Mode)'}
+                </span>
               </div>
-              <button
-                onClick={() => {
-                  lockVault();
-                  onClose();
-                }}
-                className="px-3.5 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-mono text-xs border border-rose-500/30 transition flex items-center space-x-1.5"
-              >
-                <Lock className="w-3.5 h-3.5" />
-                <span>Lock Vault</span>
-              </button>
+              {isUnlocked ? (
+                <button
+                  onClick={() => {
+                    lockVault();
+                    onClose();
+                  }}
+                  className="px-3.5 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 font-mono text-xs border border-rose-500/30 transition flex items-center space-x-1.5"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Lock Vault Now</span>
+                </button>
+              ) : (
+                <button
+                  onClick={() => requireAuth(() => {})}
+                  className="px-3.5 py-1.5 rounded-xl bg-teal-500/20 hover:bg-teal-500/30 text-teal-300 font-mono text-xs border border-teal-500/30 transition flex items-center space-x-1.5"
+                >
+                  <Unlock className="w-3.5 h-3.5" />
+                  <span>Unlock Admin Mode</span>
+                </button>
+              )}
             </div>
           </div>
         )}

@@ -444,7 +444,7 @@ export default function DashboardHome() {
             <BookMarked className="w-10 h-10 mx-auto mb-3 opacity-30 text-teal-500" />
             <h4 className="font-bold theme-text text-sm">Your Knowledge Vault is Ready</h4>
             <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-              Select folders from the sidebar to explore notes, or click Contribute in the header to submit new study notes for review.
+              Click <strong>+ New Note</strong> (or press <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-teal-300">Ctrl+Shift+L</kbd>) to unlock Admin Mode, upload Markdown files, or click <strong>Contribute</strong> to submit study notes.
             </p>
           </div>
         ) : (

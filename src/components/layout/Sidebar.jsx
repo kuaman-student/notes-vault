@@ -40,7 +40,7 @@ export default function Sidebar({ isOpen, onClose }) {
     setIsQuizModalOpen
   } = useNotes();
 
-  const { isUnlocked } = useSecurity();
+  const { isUnlocked, requireAuth } = useSecurity();
 
   const totalNotes = notes.length;
   const masteredCount = notes.filter((n) => n.revisionStatus === 'mastered').length;
@@ -55,9 +55,10 @@ export default function Sidebar({ isOpen, onClose }) {
   };
 
   const handleNewRootFolder = () => {
-    if (!isUnlocked) return;
-    setFolderModalParentId(null);
-    setIsFolderModalOpen(true);
+    requireAuth(() => {
+      setFolderModalParentId(null);
+      setIsFolderModalOpen(true);
+    });
   };
 
   return (
@@ -155,15 +156,13 @@ export default function Sidebar({ isOpen, onClose }) {
                 </>
               )}
 
-              {isUnlocked && (
-                <button
-                  onClick={handleNewRootFolder}
-                  className="p-1.5 rounded-lg bg-teal-500/15 hover:bg-teal-500/25 text-teal-400 transition"
-                  title="New Root Folder (Admin)"
-                >
-                  <FolderPlus className="w-3.5 h-3.5" />
-                </button>
-              )}
+              <button
+                onClick={handleNewRootFolder}
+                className="p-1.5 rounded-lg bg-teal-500/15 hover:bg-teal-500/25 text-teal-400 transition"
+                title={isUnlocked ? 'New Root Folder' : 'New Root Folder (Admin Unlock Required)'}
+              >
+                <FolderPlus className="w-3.5 h-3.5" />
+              </button>
 
               <button
                 onClick={() => setIsQuizModalOpen(true)}
@@ -358,15 +357,14 @@ export default function Sidebar({ isOpen, onClose }) {
             </span>
           </button>
 
-          {isUnlocked && (
-            <button
-              onClick={() => setIsUploadOpen(true)}
-              className="w-full flex items-center justify-center space-x-2 py-2 px-3 rounded-xl bg-teal-500/10 hover:bg-teal-500/20 text-teal-500 dark:text-teal-400 text-xs font-semibold border border-teal-500/25 transition shadow-sm"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>Drop / Upload .md or .json</span>
-            </button>
-          )}
+          <button
+            onClick={() => requireAuth(() => setIsUploadOpen(true))}
+            className="w-full flex items-center justify-center space-x-2 py-2 px-3 rounded-xl bg-teal-500/10 hover:bg-teal-500/20 text-teal-500 dark:text-teal-400 text-xs font-semibold border border-teal-500/25 transition shadow-sm"
+            title={isUnlocked ? 'Upload Markdown or JSON Backup' : 'Upload Markdown or JSON Backup (Admin Unlock Required)'}
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>Drop / Upload .md or .json</span>
+          </button>
         </div>
       </aside>
     </>

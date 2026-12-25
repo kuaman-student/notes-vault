@@ -54,7 +54,7 @@ export default function NoteReader() {
     toggleChecklistItem
   } = useNotes();
 
-  const { isUnlocked } = useSecurity();
+  const { isUnlocked, requireAuth } = useSecurity();
 
   const [speakingNoteId, setSpeakingNoteId] = useState(null);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -365,6 +365,14 @@ export default function NoteReader() {
               </button>
 
               <button
+                onClick={handlePrint}
+                className="p-2 rounded-xl text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-800 transition shrink-0"
+                title="Print or Save PDF"
+              >
+                <Printer className="w-4 h-4" />
+              </button>
+
+              <button
                 onClick={handleShare}
                 className={`p-2 rounded-xl transition shrink-0 ${
                   copiedLink
@@ -376,33 +384,33 @@ export default function NoteReader() {
                 {copiedLink ? <CheckCircle className="w-4 h-4 text-emerald-400" /> : <Share2 className="w-4 h-4" />}
               </button>
 
-              {/* Admin-Only Edit & Delete Controls (Stealth-hidden when locked) */}
-              {isUnlocked && (
-                <>
-                  <button
-                    onClick={() => {
-                      setEditingNote(activeNote);
-                      setIsEditorOpen(true);
-                    }}
-                    className="p-2 rounded-xl text-teal-500 hover:bg-teal-500/15 transition shrink-0"
-                    title="Edit Note (Admin)"
-                  >
-                    <Edit3 className="w-4 h-4" />
-                  </button>
+              {/* Edit & Delete Controls (Visible to all; Admin passcode requested if locked) */}
+              <button
+                onClick={() =>
+                  requireAuth(() => {
+                    setEditingNote(activeNote);
+                    setIsEditorOpen(true);
+                  })
+                }
+                className="p-2 rounded-xl text-teal-500 hover:bg-teal-500/15 transition shrink-0"
+                title={isUnlocked ? 'Edit Note' : 'Edit Note (Admin Unlock Required)'}
+              >
+                <Edit3 className="w-4 h-4" />
+              </button>
 
-                  <button
-                    onClick={() => {
-                      if (confirm(`Are you sure you want to delete "${activeNote.title}"?`)) {
-                        deleteNote(activeNote.id);
-                      }
-                    }}
-                    className="p-2 rounded-xl text-rose-500 hover:bg-rose-500/15 transition shrink-0"
-                    title="Delete Note (Admin)"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </>
-              )}
+              <button
+                onClick={() =>
+                  requireAuth(() => {
+                    if (confirm(`Are you sure you want to delete "${activeNote.title}"?`)) {
+                      deleteNote(activeNote.id);
+                    }
+                  })
+                }
+                className="p-2 rounded-xl text-rose-500 hover:bg-rose-500/15 transition shrink-0"
+                title={isUnlocked ? 'Delete Note' : 'Delete Note (Admin Unlock Required)'}
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
             </div>
           </div>
 

@@ -14,7 +14,7 @@ export default function ScratchpadDrawer() {
     setIsContributeModalOpen
   } = useNotes();
 
-  const { isUnlocked } = useSecurity();
+  const { isUnlocked, requireAuth } = useSecurity();
   const [copied, setCopied] = useState(false);
 
   if (!isScratchpadOpen) return null;
@@ -26,7 +26,7 @@ export default function ScratchpadDrawer() {
   };
 
   const handleConvertToNote = () => {
-    if (isUnlocked) {
+    requireAuth(() => {
       setEditingNote({
         title: 'Note from Scratchpad',
         content: scratchpadText,
@@ -34,11 +34,12 @@ export default function ScratchpadDrawer() {
       });
       setIsScratchpadOpen(false);
       setIsEditorOpen(true);
-    } else {
-      // Non-admin visitors can route cleanly through community contribution review
-      setIsScratchpadOpen(false);
-      setIsContributeModalOpen(true);
-    }
+    });
+  };
+
+  const handleSubmitContribution = () => {
+    setIsScratchpadOpen(false);
+    setIsContributeModalOpen(true);
   };
 
   return (
@@ -83,17 +84,29 @@ export default function ScratchpadDrawer() {
         />
       </div>
 
-      <div className="p-2.5 border-t border-slate-800 bg-slate-950/60 flex items-center justify-between">
+      <div className="p-2.5 border-t border-slate-800 bg-slate-950/60 flex items-center justify-between gap-2">
         <span className="text-[10px] text-slate-500 font-mono">
           {scratchpadText.length} chars
         </span>
-        <button
-          onClick={handleConvertToNote}
-          className="flex items-center space-x-1 px-3 py-1 rounded-xl bg-teal-500/20 hover:bg-teal-500/30 text-teal-300 font-mono text-[11px] border border-teal-500/30 transition"
-        >
-          <span>{isUnlocked ? 'Convert to Note' : 'Submit Note'}</span>
-          <ArrowUpRight className="w-3 h-3" />
-        </button>
+        <div className="flex items-center space-x-1.5">
+          {!isUnlocked && (
+            <button
+              onClick={handleSubmitContribution}
+              className="flex items-center space-x-1 px-2.5 py-1 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 font-mono text-[11px] border border-indigo-500/30 transition"
+              title="Submit Scratchpad as Community Note"
+            >
+              <span>Submit Note</span>
+            </button>
+          )}
+          <button
+            onClick={handleConvertToNote}
+            className="flex items-center space-x-1 px-3 py-1 rounded-xl bg-teal-500/20 hover:bg-teal-500/30 text-teal-300 font-mono text-[11px] border border-teal-500/30 transition"
+            title={isUnlocked ? 'Convert Scratchpad to Vault Note' : 'Convert to Note (Admin Unlock Required)'}
+          >
+            <span>Convert to Note</span>
+            <ArrowUpRight className="w-3 h-3" />
+          </button>
+        </div>
       </div>
     </div>
   );
